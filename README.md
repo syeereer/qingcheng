@@ -16,7 +16,7 @@
 
 ```text
 https://gitee.com/dadikaihua/qingcheng-releases
-https://github.com/sy758804638-star/qingcheng-releases
+https://github.com/syeereer/qingcheng-releases
 ```
 
 ## 原型
