@@ -1,0 +1,907 @@
+package com.qingcheng.app.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Cookie
+import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.NorthEast
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Scale
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WbTwilight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.qingcheng.app.domain.EnergyBreakdown
+import com.qingcheng.app.domain.EnergyMode
+import com.qingcheng.app.domain.ExerciseCatalog
+import com.qingcheng.app.domain.ExerciseRecord
+import com.qingcheng.app.domain.MealGroup
+import com.qingcheng.app.domain.MealType
+import com.qingcheng.app.ui.TodayUiState
+import com.qingcheng.app.ui.components.BrandTopBar
+import com.qingcheng.app.ui.components.ExerciseDetailSheet
+import com.qingcheng.app.ui.components.Hairline
+import com.qingcheng.app.ui.components.SectionHead
+import com.qingcheng.app.ui.components.VerticalHairline
+import com.qingcheng.app.ui.theme.ChartLabel
+import com.qingcheng.app.ui.theme.HeroRing
+import com.qingcheng.app.ui.theme.Ink
+import com.qingcheng.app.ui.theme.InkSoft
+import com.qingcheng.app.ui.theme.InkSubline
+import com.qingcheng.app.ui.theme.Lime
+import com.qingcheng.app.ui.theme.Line
+import com.qingcheng.app.ui.theme.OnInk16
+import com.qingcheng.app.ui.theme.OnInk58
+import com.qingcheng.app.ui.theme.Paper
+import com.qingcheng.app.ui.theme.PaperDeep
+import com.qingcheng.app.ui.theme.QcText
+import com.qingcheng.app.ui.theme.RingInner
+import com.qingcheng.app.ui.theme.Sky
+import com.qingcheng.app.ui.theme.SkyTint
+import com.qingcheng.app.ui.theme.Tomato
+import com.qingcheng.app.ui.theme.White
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.absoluteValue
+
+@Composable
+fun TodayScreen(
+    state: TodayUiState,
+    healthPermissionGranted: Boolean,
+    healthBackgroundGranted: Boolean,
+    healthSyncing: Boolean,
+    onRequestHealthPermission: () -> Unit,
+    onSyncHealth: () -> Unit,
+    onOpenHealthSyncSettings: () -> Unit,
+    onAddMeal: (MealType) -> Unit,
+    onAddExercise: () -> Unit,
+    onEditSteps: (Int) -> Unit,
+    onResetSteps: () -> Unit,
+    onEditWeight: (Double) -> Unit,
+    onSaveEnergy: (EnergyMode, Int, Int?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var stepDialog by remember { mutableStateOf(false) }
+    var weightDialog by remember { mutableStateOf(false) }
+    var energyDialog by remember { mutableStateOf(false) }
+    var selectedExercise by remember { mutableStateOf<ExerciseRecord?>(null) }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Paper)
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 28.dp),
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 15.dp)) {
+            BrandTopBar(
+                title = "轻秤",
+                leadingIcon = Icons.Filled.Scale,
+                trailingIcon = Icons.Filled.CalendarToday,
+                trailingDescription = "今天",
+                dateLine = state.date.format(
+                    DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA),
+                ),
+            )
+        }
+        EnergyHero(state)
+        MetricStrip(state, onEditEnergy = { energyDialog = true })
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(18.dp))
+            QuickLogRow(onClick = { onAddMeal(MealType.LUNCH) })
+            Spacer(Modifier.height(25.dp))
+            SectionHead(
+                title = "今天吃了什么",
+                action = "查看营养",
+                onActionClick = { onAddMeal(MealType.SNACK) },
+            )
+            Spacer(Modifier.height(10.dp))
+            MealList(state.meals, onAddMeal)
+            Spacer(Modifier.height(25.dp))
+            HealthPanel(
+                state = state,
+                granted = healthPermissionGranted,
+                backgroundGranted = healthBackgroundGranted,
+                syncing = healthSyncing,
+                onRequestPermission = onRequestHealthPermission,
+                onSync = onSyncHealth,
+                onOpenHealthSyncSettings = onOpenHealthSyncSettings,
+                onAddExercise = onAddExercise,
+                onEditSteps = { stepDialog = true },
+            )
+            Spacer(Modifier.height(16.dp))
+            ExerciseLogList(
+                exercises = state.exercises,
+                onClick = { selectedExercise = it },
+            )
+            Spacer(Modifier.height(16.dp))
+            WeightStrip(state, onClick = { weightDialog = true })
+        }
+    }
+
+    if (stepDialog) {
+        NumberDialog(
+            title = "调整今日步数",
+            initial = state.effectiveSteps.toString(),
+            suffix = "步",
+            onDismiss = { stepDialog = false },
+            onReset = if (state.stepOverride != null) {
+                {
+                    stepDialog = false
+                    onResetSteps()
+                }
+            } else {
+                null
+            },
+            onConfirm = {
+                stepDialog = false
+                onEditSteps(it)
+            },
+        )
+    }
+    if (weightDialog) {
+        DecimalDialog(
+            title = "记录今日体重",
+            initial = "%.1f".format(Locale.CHINA, state.weightKg),
+            suffix = "kg",
+            onDismiss = { weightDialog = false },
+            onConfirm = {
+                weightDialog = false
+                onEditWeight(it)
+            },
+        )
+    }
+    if (energyDialog) {
+        EnergyDialog(
+            energy = state.energy,
+            onDismiss = { energyDialog = false },
+            onConfirm = { mode, adjustment, override ->
+                energyDialog = false
+                onSaveEnergy(mode, adjustment, override)
+            },
+        )
+    }
+    selectedExercise?.let { exercise ->
+        ExerciseDetailSheet(
+            exercise = exercise,
+            onDismiss = { selectedExercise = null },
+        )
+    }
+}
+
+@Composable
+private fun EnergyHero(state: TodayUiState) {
+    val progress = if (state.targetCalories <= 0) {
+        0f
+    } else {
+        (state.consumedCalories.toFloat() / state.targetCalories).coerceIn(0f, 1f)
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 166.dp)
+            .clip(RoundedCornerShape(0.dp))
+            .background(Lime),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                color = HeroRing,
+                radius = 77.dp.toPx(),
+                center = Offset(size.width - 40.dp.toPx(), size.height + 26.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx()),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("今天还能摄入", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        state.remainingCalories.toString(),
+                        style = QcText.HeroNumber,
+                        color = Ink,
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text("kcal", style = QcText.Unit, modifier = Modifier.padding(bottom = 10.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "建议 ${state.targetCalories} · 已摄入 ${state.consumedCalories}",
+                    fontSize = 11.sp,
+                    color = InkSubline,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            ProgressRing(progress)
+        }
+    }
+}
+
+@Composable
+private fun ProgressRing(percent: Float, modifier: Modifier = Modifier) {
+    Box(modifier.size(106.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = 9.dp.toPx()
+            val radius = (size.minDimension - stroke) / 2f
+            drawCircle(
+                color = Color.White.copy(alpha = 0.52f),
+                radius = radius,
+                style = Stroke(width = stroke),
+            )
+            drawArc(
+                color = Ink,
+                startAngle = -90f,
+                sweepAngle = 360f * percent,
+                useCenter = false,
+                topLeft = Offset(stroke / 2f, stroke / 2f),
+                size = Size(size.width - stroke, size.height - stroke),
+                style = Stroke(width = stroke, cap = StrokeCap.Butt),
+            )
+            drawCircle(color = RingInner, radius = radius - 9.dp.toPx())
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("${(percent * 100).toInt()}%", style = QcText.RingValue, color = Ink)
+            Text("今日进度", fontSize = 8.sp, color = InkSoft)
+        }
+    }
+}
+
+@Composable
+private fun MetricStrip(state: TodayUiState, onEditEnergy: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(PaperDeep)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            MetricCell("基础代谢", state.energy.bmrKcal.toString(), Modifier.weight(1f))
+            VerticalHairline()
+            MetricCell("步数消耗", state.energy.stepKcal.toString(), Modifier.weight(1f))
+            VerticalHairline()
+            MetricCell("最终消耗", state.energy.finalTotalKcal.toString(), Modifier.weight(1f))
+        }
+        Hairline()
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onEditEnergy)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Tune, contentDescription = null, Modifier.size(14.dp), tint = InkSoft)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                if (state.energy.mode == EnergyMode.AUTO_ADJUSTED) {
+                    "自动 + 调整 ${signedKcal(state.energy.adjustmentKcal)}"
+                } else {
+                    "手动覆盖 ${state.energy.finalTotalKcal} kcal"
+                },
+                fontSize = 9.sp,
+                color = InkSoft,
+                modifier = Modifier.weight(1f),
+            )
+            Text("调整", fontSize = 9.sp, color = Ink)
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(14.dp), tint = Ink)
+        }
+        Hairline()
+    }
+}
+
+private fun signedKcal(value: Int): String = if (value >= 0) "+$value" else value.toString()
+
+@Composable
+private fun MetricCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(top = 15.dp, bottom = 14.dp, start = 4.dp, end = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(label, fontSize = 9.sp, color = InkSoft)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = QcText.MetricValue, color = Ink)
+    }
+}
+
+@Composable
+private fun QuickLogRow(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .background(White, RoundedCornerShape(8.dp))
+            .border(1.dp, Ink, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(34.dp).background(Tomato, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, Modifier.size(17.dp), tint = White)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("一句话记一餐", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "例如：午饭两碗米饭、一份番茄炒蛋",
+                fontSize = 10.sp,
+                color = InkSoft,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(Icons.Filled.NorthEast, contentDescription = null, Modifier.size(16.dp), tint = Ink)
+    }
+}
+
+private data class MealVisual(
+    val icon: ImageVector,
+)
+
+private val mealVisuals = mapOf(
+    MealType.BREAKFAST to MealVisual(Icons.Filled.WbTwilight),
+    MealType.LUNCH to MealVisual(Icons.Filled.LightMode),
+    MealType.DINNER to MealVisual(Icons.Filled.NightsStay),
+    MealType.SNACK to MealVisual(Icons.Filled.Cookie),
+)
+
+@Composable
+private fun MealList(
+    meals: List<MealGroup>,
+    onAddMeal: (MealType) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Hairline(color = Ink)
+        MealType.entries.forEach { type ->
+            val groups = meals.filter { it.type == type }
+            val description = groups
+                .flatMap { it.items }
+                .joinToString(" · ") { it.name }
+                .ifBlank { "还没有记录" }
+            val calories = groups.sumOf { it.calories }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(32.dp).background(PaperDeep, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        mealVisuals.getValue(type).icon,
+                        contentDescription = null,
+                        Modifier.size(15.dp),
+                        tint = Ink,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(type.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        description,
+                        fontSize = 9.sp,
+                        color = InkSoft,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(calories.toString(), style = QcText.MetricValue, color = Ink)
+                Spacer(Modifier.width(4.dp))
+                Text("KCAL", fontSize = 7.sp, color = InkSoft)
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .size(25.dp)
+                        .border(1.dp, Line, CircleShape)
+                        .clickable { onAddMeal(type) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "添加${type.label}", Modifier.size(13.dp), tint = Ink)
+                }
+            }
+            Hairline()
+        }
+    }
+}
+
+@Composable
+private fun HealthPanel(
+    state: TodayUiState,
+    granted: Boolean,
+    backgroundGranted: Boolean,
+    syncing: Boolean,
+    onRequestPermission: () -> Unit,
+    onSync: () -> Unit,
+    onOpenHealthSyncSettings: () -> Unit,
+    onAddExercise: () -> Unit,
+    onEditSteps: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Ink),
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                color = Lime.copy(alpha = 0.13f),
+                radius = 64.dp.toPx(),
+                center = Offset(size.width - 12.dp.toPx(), 8.dp.toPx()),
+                style = Stroke(width = 28.dp.toPx()),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(17.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("活动与消耗", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = White)
+                Row(
+                    Modifier.clickable {
+                        if (granted) onSync() else onRequestPermission()
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = null,
+                        Modifier.size(13.dp),
+                        tint = Lime,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        when {
+                            syncing -> "同步中"
+                            granted -> "同步"
+                            else -> "连接步数"
+                        },
+                        fontSize = 9.sp,
+                        color = Lime,
+                    )
+                }
+            }
+            Spacer(Modifier.height(17.dp))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                HealthStat("今日步数", state.effectiveSteps.toString(), Modifier.weight(1.2f), onClick = onEditSteps)
+                VerticalHairline(color = OnInk16)
+                HealthStat("步数消耗", state.energy.stepKcal.toString(), Modifier.weight(1f), leading = true)
+                VerticalHairline(color = OnInk16)
+                HealthStat("运动消耗", state.energy.exerciseKcal.toString(), Modifier.weight(1f), leading = true)
+            }
+            if (state.stepOverride != null) {
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    "原始步数 ${state.importedSteps}，已手动调整",
+                    fontSize = 8.sp,
+                    color = OnInk58,
+                )
+            }
+            if (!granted) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "只读取手机步数，不读取其他健康数据",
+                        fontSize = 8.sp,
+                        color = OnInk58,
+                    )
+                    Text(
+                        "去授权",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Lime,
+                        modifier = Modifier.clickable(onClick = onRequestPermission),
+                    )
+                }
+            }
+            if (granted && !backgroundGranted) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("后台读取未开启", fontSize = 8.sp, color = OnInk58)
+                    Text(
+                        "重新授权",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Lime,
+                        modifier = Modifier.clickable(onClick = onRequestPermission),
+                    )
+                }
+            }
+            if (granted && state.effectiveSteps == 0 && state.stepOverride == null) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "未收到一加健康步数",
+                        fontSize = 8.sp,
+                        color = OnInk58,
+                    )
+                    Text(
+                        "去开启同步",
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Lime,
+                        modifier = Modifier.clickable(onClick = onOpenHealthSyncSettings),
+                    )
+                }
+            }
+            Spacer(Modifier.height(13.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 35.dp)
+                    .background(OnInk16, RoundedCornerShape(7.dp))
+                    .clickable(onClick = onAddExercise),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.DirectionsRun, contentDescription = null, Modifier.size(14.dp), tint = White)
+                Spacer(Modifier.width(7.dp))
+                Text("记录运动", fontSize = 10.sp, color = White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExerciseLogList(
+    exercises: List<ExerciseRecord>,
+    onClick: (ExerciseRecord) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("运动明细", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text(
+                "${exercises.size} 条",
+                fontSize = 8.sp,
+                color = InkSoft,
+            )
+        }
+        Hairline()
+        if (exercises.isEmpty()) {
+            Text(
+                "今天还没有运动记录",
+                fontSize = 9.sp,
+                color = InkSoft,
+                modifier = Modifier.padding(vertical = 15.dp),
+            )
+            Hairline()
+        } else {
+            exercises.forEach { exercise ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .clickable { onClick(exercise) }
+                        .padding(vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(29.dp).background(PaperDeep, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.DirectionsRun,
+                            contentDescription = null,
+                            Modifier.size(14.dp),
+                            tint = Ink,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            exercise.type,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Ink,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            ExerciseCatalog.metricSummary(exercise.metrics),
+                            fontSize = 8.sp,
+                            color = InkSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text("${exercise.calories}", style = QcText.MetricValue, color = Ink)
+                    Spacer(Modifier.width(3.dp))
+                    Text("kcal", fontSize = 7.sp, color = InkSoft)
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        Modifier.size(14.dp),
+                        tint = ChartLabel,
+                    )
+                }
+                Hairline()
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    leading: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        modifier
+            .padding(start = if (leading) 10.dp else 0.dp)
+            .clickable(enabled = onClick != null) { onClick?.invoke() },
+    ) {
+        Text(value, style = QcText.BigValue, color = White)
+        Spacer(Modifier.height(3.dp))
+        Text(label, fontSize = 8.sp, color = OnInk58)
+    }
+}
+
+@Composable
+private fun WeightStrip(state: TodayUiState, onClick: () -> Unit) {
+    val change = state.weightChangeKg
+    Column(Modifier.fillMaxWidth()) {
+        Hairline()
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 13.dp).clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(33.dp).background(SkyTint, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.MonitorWeight, contentDescription = null, Modifier.size(16.dp), tint = Sky)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("最近体重", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    when {
+                        change < 0 -> "近 7 天下降 ${"%.1f".format(change.absoluteValue)} kg"
+                        change > 0 -> "近 7 天上升 ${"%.1f".format(change)} kg"
+                        else -> "目标 ${state.targetWeightKg} kg"
+                    },
+                    fontSize = 9.sp,
+                    color = InkSoft,
+                )
+            }
+            Text("%.1f".format(Locale.CHINA, state.weightKg), style = QcText.WeightValue)
+            Spacer(Modifier.width(3.dp))
+            Text("kg", fontSize = 9.sp, color = InkSoft)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(15.dp), tint = ChartLabel)
+        }
+        Hairline()
+    }
+}
+
+@Composable
+private fun NumberDialog(
+    title: String,
+    initial: String,
+    suffix: String,
+    onDismiss: () -> Unit,
+    onReset: (() -> Unit)? = null,
+    onConfirm: (Int) -> Unit,
+) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it.filter(Char::isDigit) },
+                label = { Text(suffix) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    value.toIntOrNull()?.let(onConfirm)
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            Row {
+                if (onReset != null) {
+                    TextButton(onClick = onReset) { Text("恢复自动") }
+                }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun DecimalDialog(
+    title: String,
+    initial: String,
+    suffix: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit,
+) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { input ->
+                    value = input.filterIndexed { index, char ->
+                        char.isDigit() || (char == '.' && index > 0 && input.count { it == '.' } <= 1)
+                    }
+                },
+                label = { Text(suffix) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    value.toDoubleOrNull()?.let(onConfirm)
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun EnergyDialog(
+    energy: EnergyBreakdown,
+    onDismiss: () -> Unit,
+    onConfirm: (EnergyMode, Int, Int?) -> Unit,
+) {
+    var mode by remember { mutableStateOf(energy.mode) }
+    var adjustment by remember { mutableStateOf(energy.adjustmentKcal.toString()) }
+    var override by remember {
+        mutableStateOf((energy.manualOverrideKcal ?: energy.autoTotalKcal).toString())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("每日消耗口径") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "自动计算：基础代谢 ${energy.bmrKcal} + 步数 ${energy.stepKcal} + 运动 ${energy.exerciseKcal} = ${energy.autoTotalKcal}",
+                    fontSize = 11.sp,
+                    lineHeight = 18.sp,
+                    color = InkSoft,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EnergyMode.entries.forEach { option ->
+                        val selected = mode == option
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .background(if (selected) Ink else White, RoundedCornerShape(8.dp))
+                                .border(1.dp, if (selected) Ink else Line, RoundedCornerShape(8.dp))
+                                .clickable { mode = option },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(option.label, fontSize = 9.sp, color = if (selected) White else Ink)
+                        }
+                    }
+                }
+                if (mode == EnergyMode.AUTO_ADJUSTED) {
+                    OutlinedTextField(
+                        value = adjustment,
+                        onValueChange = { input ->
+                            adjustment = input.filterIndexed { index, c ->
+                                c.isDigit() || (c == '-' && index == 0)
+                            }
+                        },
+                        label = { Text("调整 kcal，可填负数") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = override,
+                        onValueChange = { override = it.filter(Char::isDigit) },
+                        label = { Text("手动总消耗 kcal") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onConfirm(
+                        mode,
+                        adjustment.toIntOrNull() ?: 0,
+                        override.toIntOrNull(),
+                    )
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
