@@ -6,11 +6,17 @@
 
 - 用自然语言记录早餐、午餐、晚餐和加餐。
 - 通过可配置的 OpenAI 兼容接口估算食物热量。
-- 从 Health Connect 读取步数和活动消耗。
+- 从 Health Connect 读取步数，并支持手动修正和运动补充。
 - 在本地计算基础代谢、每日总消耗、建议摄入和热量缺口。
 - 查看体重、摄入、消耗和运动趋势。
 
 当前阶段先提供可交互 HTML 原型，确认产品方向后再实现 Android App。
+
+公开下载与更新仓库：
+
+```text
+https://gitee.com/dadikaihua/qingcheng-releases
+```
 
 ## 原型
 
@@ -21,11 +27,6 @@ prototype/index.html
 ```
 
 原型中的 AI 识别和接口测试均为本地模拟，不会发送网络请求，也不会保存个人数据。
-
-## 文档
-
-- 产品设计：`docs/superpowers/specs/2026-12-07-qingcheng-design.md`
-- 实施计划：`docs/superpowers/plans/2026-12-07-qingcheng-mvp.md`
 
 ## 技术方向
 

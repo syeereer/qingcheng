@@ -37,3 +37,6 @@ prototype/screenshots/
 # Playwright local sessions and snapshots
 .playwright/
 .playwright-cli/
+
+# Local design and implementation notes
+docs/
