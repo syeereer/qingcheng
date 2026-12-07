@@ -1,0 +1,39 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.apk
+*.aab
+*.iml
+
+# Android Studio / IntelliJ
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing
+*.jks
+*.keystore
+keystore.properties
+
+# Secrets and local configuration
+.env
+.env.*
+secrets.properties
+
+# Generated reports
+**/reports/
+**/test-results/
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Prototype verification artifacts
+prototype/screenshots/
+
+# Playwright local sessions and snapshots
+.playwright/
+.playwright-cli/
