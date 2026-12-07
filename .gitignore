@@ -40,3 +40,7 @@ prototype/screenshots/
 
 # Local design and implementation notes
 docs/
+
+# JVM crash and replay artifacts
+hs_err_pid*.log
+replay_pid*.log
