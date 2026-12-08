@@ -66,6 +66,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.qingcheng.app.BuildConfig
 import com.qingcheng.app.data.settings.ModelSettings
+import com.qingcheng.app.data.settings.AppTheme
 import com.qingcheng.app.domain.Sex
 import com.qingcheng.app.domain.UserProfile
 import com.qingcheng.app.ui.QingChengUiState
@@ -94,6 +95,7 @@ fun SettingsScreen(
     onSyncHealth: () -> Unit,
     onOpenHealthSyncSettings: () -> Unit,
     onSaveProfile: (UserProfile) -> Unit,
+    onThemeChange: (AppTheme) -> Unit,
     onLoadModels: (String, String) -> Unit,
     onTestConnection: (ModelSettings) -> Unit,
     onCheckUpdate: () -> Unit,
@@ -141,6 +143,26 @@ fun SettingsScreen(
             Text("我的轻秤", style = QcText.ScreenTitle, color = Ink)
         }
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            GroupTitle("界面风格", action = "随时可换")
+            SettingsCard {
+                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    ThemeChoice(
+                        text = "简约",
+                        icon = Icons.Filled.Tune,
+                        selected = state.theme == AppTheme.MINIMAL,
+                        onClick = { onThemeChange(AppTheme.MINIMAL) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ThemeChoice(
+                        text = "游戏",
+                        icon = Icons.Filled.Bolt,
+                        selected = state.theme == AppTheme.GAME,
+                        onClick = { onThemeChange(AppTheme.GAME) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
             GroupTitle("身体与目标")
             SettingsCard {
                 SettingsRow(
@@ -627,6 +649,29 @@ private fun ChoiceOption(
             color = if (selected) White else Ink,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
+    }
+}
+
+@Composable
+private fun ThemeChoice(
+    text: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .heightIn(min = 42.dp)
+            .background(if (selected) Ink else White, RoundedCornerShape(8.dp))
+            .border(1.dp, if (selected) Ink else Line, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = if (selected) White else Ink)
+        Spacer(Modifier.width(6.dp))
+        Text(text, fontSize = 10.sp, color = if (selected) White else Ink)
     }
 }
 

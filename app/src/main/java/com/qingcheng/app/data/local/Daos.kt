@@ -51,6 +51,9 @@ interface MealDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItems(items: List<MealItemEntity>)
 
+    @Query("DELETE FROM meal_entries WHERE id = :id")
+    suspend fun deleteMeal(id: String)
+
     @Transaction
     suspend fun insertWithItems(meal: MealEntryEntity, items: List<MealItemEntity>) {
         insertMeal(meal)
@@ -129,6 +132,21 @@ interface DailyEnergySettingsDao {
 }
 
 @Dao
+interface InventoryDao {
+    @Query("SELECT * FROM inventory_items ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<InventoryItemEntity>
+
+    @Upsert
+    suspend fun upsert(item: InventoryItemEntity)
+
+    @Query("DELETE FROM inventory_items WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM inventory_items")
+    suspend fun clear()
+}
+
+@Dao
 interface MaintenanceDao {
     @Query("DELETE FROM meal_items")
     suspend fun clearMealItems()
@@ -150,4 +168,7 @@ interface MaintenanceDao {
 
     @Query("DELETE FROM profiles")
     suspend fun clearProfile()
+
+    @Query("DELETE FROM inventory_items")
+    suspend fun clearInventory()
 }

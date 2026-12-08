@@ -49,6 +49,35 @@ data class WeightRecord(
     val weightKg: Double,
 )
 
+data class InventoryItem(
+    val id: String,
+    val name: String,
+    val amount: Double,
+    val unit: String,
+)
+
+data class WeightProjectionPoint(
+    val date: LocalDate,
+    val weightKg: Double,
+)
+
+data class MealPlanIngredient(
+    val name: String,
+    val amount: Double,
+    val unit: String,
+)
+
+data class MealPlanSuggestion(
+    val name: String,
+    val description: String,
+    val calories: Int,
+    val proteinGrams: Double,
+    val carbsGrams: Double,
+    val fatGrams: Double,
+    val ingredients: List<MealPlanIngredient>,
+    val assumptions: List<String> = emptyList(),
+)
+
 data class MealItemEstimate(
     val name: String,
     val amountText: String,
@@ -143,6 +172,7 @@ data class ExerciseEstimate(
 }
 
 data class MealGroup(
+    val id: String,
     val type: MealType,
     val rawText: String,
     val items: List<MealItemEstimate>,

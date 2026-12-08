@@ -26,12 +26,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.SoupKitchen
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.NorthEast
@@ -69,6 +73,7 @@ import com.qingcheng.app.domain.ExerciseCatalog
 import com.qingcheng.app.domain.ExerciseRecord
 import com.qingcheng.app.domain.MealGroup
 import com.qingcheng.app.domain.MealType
+import com.qingcheng.app.data.settings.AppTheme
 import com.qingcheng.app.ui.TodayUiState
 import com.qingcheng.app.ui.components.BrandTopBar
 import com.qingcheng.app.ui.components.ExerciseDetailSheet
@@ -77,6 +82,8 @@ import com.qingcheng.app.ui.components.SectionHead
 import com.qingcheng.app.ui.components.VerticalHairline
 import com.qingcheng.app.ui.theme.ChartLabel
 import com.qingcheng.app.ui.theme.HeroRing
+import com.qingcheng.app.ui.theme.GameLime
+import com.qingcheng.app.ui.theme.GamePaper
 import com.qingcheng.app.ui.theme.Ink
 import com.qingcheng.app.ui.theme.InkSoft
 import com.qingcheng.app.ui.theme.InkSubline
@@ -92,7 +99,9 @@ import com.qingcheng.app.ui.theme.Sky
 import com.qingcheng.app.ui.theme.SkyTint
 import com.qingcheng.app.ui.theme.Tomato
 import com.qingcheng.app.ui.theme.White
+import com.qingcheng.app.ui.theme.LocalAppTheme
 import java.time.format.DateTimeFormatter
+import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.absoluteValue
 
@@ -111,8 +120,15 @@ fun TodayScreen(
     onResetSteps: () -> Unit,
     onEditWeight: (Double) -> Unit,
     onSaveEnergy: (EnergyMode, Int, Int?) -> Unit,
+    onOpenInventory: () -> Unit,
+    onPlanMeal: () -> Unit,
+    onPreviousDate: () -> Unit,
+    onNextDate: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onEditMeal: (MealGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val gameTheme = LocalAppTheme.current == AppTheme.GAME
     var stepDialog by remember { mutableStateOf(false) }
     var weightDialog by remember { mutableStateOf(false) }
     var energyDialog by remember { mutableStateOf(false) }
@@ -121,7 +137,7 @@ fun TodayScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(Paper)
+            .background(if (gameTheme) GamePaper else Paper)
             .verticalScroll(rememberScrollState())
             .padding(bottom = 28.dp),
     ) {
@@ -129,18 +145,25 @@ fun TodayScreen(
             BrandTopBar(
                 title = "轻秤",
                 leadingIcon = Icons.Filled.Scale,
-                trailingIcon = Icons.Filled.CalendarToday,
-                trailingDescription = "今天",
-                dateLine = state.date.format(
-                    DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA),
-                ),
+                trailingIcon = Icons.Filled.Backpack,
+                trailingDescription = "食材冰箱",
+                onTrailingClick = onOpenInventory,
+            )
+            Spacer(Modifier.height(8.dp))
+            DateNavigator(
+                date = state.date,
+                onPrevious = onPreviousDate,
+                onNext = onNextDate,
+                onOpenCalendar = onOpenCalendar,
             )
         }
-        EnergyHero(state)
+        EnergyHero(state, accent = if (gameTheme) GameLime else Lime)
         MetricStrip(state, onEditEnergy = { energyDialog = true })
         Column(Modifier.padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(18.dp))
             QuickLogRow(onClick = { onAddMeal(MealType.LUNCH) })
+            Spacer(Modifier.height(8.dp))
+            NextMealCard(onClick = onPlanMeal)
             Spacer(Modifier.height(25.dp))
             SectionHead(
                 title = "今天吃了什么",
@@ -148,7 +171,7 @@ fun TodayScreen(
                 onActionClick = { onAddMeal(MealType.SNACK) },
             )
             Spacer(Modifier.height(10.dp))
-            MealList(state.meals, onAddMeal)
+            MealList(state.meals, onAddMeal, onEditMeal)
             Spacer(Modifier.height(25.dp))
             HealthPanel(
                 state = state,
@@ -222,7 +245,82 @@ fun TodayScreen(
 }
 
 @Composable
-private fun EnergyHero(state: TodayUiState) {
+private fun DateNavigator(
+    date: LocalDate,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onOpenCalendar: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(32.dp).border(1.dp, Line, CircleShape).clickable(onClick = onPrevious),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.ChevronLeft, contentDescription = "前一天", modifier = Modifier.size(15.dp), tint = Ink)
+        }
+        Row(
+            Modifier
+                .weight(1f)
+                .height(32.dp)
+                .background(PaperDeep, RoundedCornerShape(9.dp))
+                .clickable(onClick = onOpenCalendar),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                date.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA)),
+                fontSize = 9.sp,
+                color = Ink,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                when (date) {
+                    LocalDate.now() -> "今天"
+                    LocalDate.now().minusDays(1) -> "昨天"
+                    LocalDate.now().plusDays(1) -> "明天"
+                    else -> "已选择"
+                },
+                fontSize = 8.sp,
+                color = InkSoft,
+            )
+        }
+        Box(
+            Modifier.size(32.dp).border(1.dp, Line, CircleShape).clickable(onClick = onNext),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.ChevronRight, contentDescription = "后一天", modifier = Modifier.size(15.dp), tint = Ink)
+        }
+    }
+}
+
+@Composable
+private fun NextMealCard(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .background(White, RoundedCornerShape(8.dp))
+            .border(1.dp, Line, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.SoupKitchen, contentDescription = null, modifier = Modifier.size(28.dp), tint = Ink)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("下一餐 · 用现有食材烹饪", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text("结合冰箱库存和今天剩余热量", fontSize = 10.sp, color = InkSoft)
+        }
+        Text("AI", fontSize = 8.sp, color = InkSoft)
+    }
+}
+
+@Composable
+private fun EnergyHero(state: TodayUiState, accent: Color) {
     val progress = if (state.targetCalories <= 0) {
         0f
     } else {
@@ -233,7 +331,7 @@ private fun EnergyHero(state: TodayUiState) {
             .fillMaxWidth()
             .heightIn(min = 166.dp)
             .clip(RoundedCornerShape(0.dp))
-            .background(Lime),
+            .background(accent),
     ) {
         Canvas(Modifier.matchParentSize()) {
             drawCircle(
@@ -404,6 +502,7 @@ private val mealVisuals = mapOf(
 private fun MealList(
     meals: List<MealGroup>,
     onAddMeal: (MealType) -> Unit,
+    onEditMeal: (MealGroup) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Hairline(color = Ink)
@@ -445,6 +544,18 @@ private fun MealList(
                 Spacer(Modifier.width(4.dp))
                 Text("KCAL", fontSize = 7.sp, color = InkSoft)
                 Spacer(Modifier.width(10.dp))
+                if (groups.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .size(25.dp)
+                            .border(1.dp, Line, CircleShape)
+                            .clickable { onEditMeal(groups.first()) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = "修改${type.label}", Modifier.size(12.dp), tint = Ink)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 Box(
                     Modifier
                         .size(25.dp)

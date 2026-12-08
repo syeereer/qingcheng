@@ -16,8 +16,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExerciseEntryEntity::class,
         HealthDailyEntity::class,
         DailyEnergySettingsEntity::class,
+        InventoryItemEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class QingChengDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class QingChengDatabase : RoomDatabase() {
     abstract fun exerciseDao(): ExerciseDao
     abstract fun healthDao(): HealthDao
     abstract fun energySettingsDao(): DailyEnergySettingsDao
+    abstract fun inventoryDao(): InventoryDao
     abstract fun maintenanceDao(): MaintenanceDao
 
     companion object {
@@ -36,7 +38,7 @@ abstract class QingChengDatabase : RoomDatabase() {
                 QingChengDatabase::class.java,
                 "qingcheng.db",
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -61,6 +63,22 @@ abstract class QingChengDatabase : RoomDatabase() {
                 )
                 database.execSQL(
                     "UPDATE exercise_entries SET calculatedCalories = activeCalories",
+                )
+            }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS inventory_items (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
                 )
             }
         }

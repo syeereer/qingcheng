@@ -17,6 +17,7 @@ import com.qingcheng.app.data.local.HealthDailyEntity
 import com.qingcheng.app.data.local.MealWithItems
 import com.qingcheng.app.data.settings.ModelSettings
 import com.qingcheng.app.data.settings.AvailableModel
+import com.qingcheng.app.data.settings.AppTheme
 import com.qingcheng.app.data.update.InstallLaunchResult
 import com.qingcheng.app.data.update.UpdateCheckResult
 import com.qingcheng.app.data.update.UpdateManifest
@@ -30,12 +31,16 @@ import com.qingcheng.app.domain.ExerciseMetrics
 import com.qingcheng.app.domain.ExerciseRecord
 import com.qingcheng.app.domain.MealEstimate
 import com.qingcheng.app.domain.MealItemEstimate
+import com.qingcheng.app.domain.MealPlanSuggestion
 import com.qingcheng.app.domain.MealType
+import com.qingcheng.app.domain.InventoryItem
 import com.qingcheng.app.domain.TrendDay
 import com.qingcheng.app.domain.UserProfile
+import com.qingcheng.app.domain.WeightProjectionPoint
 import com.qingcheng.app.domain.WeightRecord
 import java.io.File
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +52,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.math.roundToInt
 
 data class TodayUiState(
     val date: LocalDate,
@@ -76,6 +82,39 @@ data class TrendsUiState(
     val averageSteps: Int,
     val goalDays: Int,
     val targetCalories: Int,
+    val plannedWeightProjection: List<WeightProjectionPoint> = emptyList(),
+    val deficitWeightProjection: List<WeightProjectionPoint> = emptyList(),
+    val averageDeficitKcal: Int? = null,
+    val deficitSampleDays: Int = 0,
+)
+
+data class InventoryEditorState(
+    val itemId: String? = null,
+    val name: String = "",
+    val amount: String = "",
+    val unit: String = "",
+    val error: String? = null,
+)
+
+data class MealPlannerState(
+    val mealType: MealType = MealType.LUNCH,
+    val inventoryText: String = "",
+    val loading: Boolean = false,
+    val suggestion: MealPlanSuggestion? = null,
+    val recordMeal: Boolean = true,
+    val deductInventory: Boolean = true,
+    val error: String? = null,
+)
+
+data class CalendarDayState(
+    val date: LocalDate,
+    val expenditureKcal: Int?,
+)
+
+data class MonthCalendarState(
+    val month: YearMonth,
+    val days: List<CalendarDayState>,
+    val basalMetabolismKcal: Int,
 )
 
 sealed interface UpdateUiState {
@@ -92,6 +131,7 @@ sealed interface UpdateUiState {
 }
 
 data class MealSheetState(
+    val editingMealId: String? = null,
     val mealType: MealType,
     val rawText: String = "",
     val estimating: Boolean = false,
@@ -129,6 +169,12 @@ data class QingChengUiState(
     val modelCatalog: List<AvailableModel> = emptyList(),
     val modelCatalogLoading: Boolean = false,
     val modelCatalogError: String? = null,
+    val selectedDate: LocalDate = LocalDate.now(),
+    val theme: AppTheme = AppTheme.MINIMAL,
+    val inventory: List<InventoryItem> = emptyList(),
+    val inventoryEditor: InventoryEditorState? = null,
+    val mealPlanner: MealPlannerState? = null,
+    val monthCalendar: MonthCalendarState? = null,
     val healthAvailable: Boolean = false,
     val healthPermissionGranted: Boolean = false,
     val healthBackgroundGranted: Boolean = false,
@@ -164,8 +210,10 @@ class QingChengViewModel(
 
     init {
         refreshAll()
-        viewModelScope.launch {
-            runCatching { updateManager.check(manual = false) }.onSuccess(::applyUpdateResult)
+        if (!com.qingcheng.app.BuildConfig.DEBUG) {
+            viewModelScope.launch {
+                runCatching { updateManager.check(manual = false) }.onSuccess(::applyUpdateResult)
+            }
         }
     }
 
@@ -176,15 +224,18 @@ class QingChengViewModel(
             runCatching {
                 val profile = repository.getProfile()
                 val modelSettings = settingsRepository.modelSettings()
+                val theme = settingsRepository.appTheme()
+                val inventory = repository.getInventory()
+                val selectedDate = _state.value.selectedDate
                 val healthAvailable = healthManager.isAvailable()
                 val permissions = healthManager.grantedPermissions()
-                if (syncHealth && profile != null && healthAvailable &&
+                if (syncHealth && selectedDate == LocalDate.now() && profile != null && healthAvailable &&
                     permissions.contains(healthManager.stepsPermission)
                 ) {
                     _state.update { it.copy(healthSyncing = true) }
-                    healthManager.syncAndStore(LocalDate.now())
+                    healthManager.syncAndStore(selectedDate)
                 }
-                val snapshot = profile?.let { buildSnapshot(it) }
+                val snapshot = profile?.let { buildSnapshot(it, selectedDate) }
                 _state.update {
                     it.copy(
                         loading = false,
@@ -192,6 +243,8 @@ class QingChengViewModel(
                         today = snapshot?.first,
                         trends = snapshot?.second,
                         modelSettings = modelSettings,
+                        theme = theme,
+                        inventory = inventory,
                         healthAvailable = healthAvailable,
                         healthPermissionGranted = permissions.contains(healthManager.stepsPermission),
                         healthBackgroundGranted = permissions.contains(healthManager.backgroundPermission),
@@ -214,6 +267,45 @@ class QingChengViewModel(
     fun setTrendRange(days: Int) {
         trendRangeDays = if (days == 30) 30 else 7
         refreshAll(syncHealth = false)
+    }
+
+    fun selectPreviousDate() {
+        _state.update { it.copy(selectedDate = it.selectedDate.minusDays(1), monthCalendar = null) }
+        refreshAll(syncHealth = false)
+    }
+
+    fun selectNextDate() {
+        _state.update { it.copy(selectedDate = it.selectedDate.plusDays(1), monthCalendar = null) }
+        refreshAll(syncHealth = false)
+    }
+
+    fun selectDate(date: LocalDate) {
+        _state.update { it.copy(selectedDate = date, monthCalendar = null) }
+        refreshAll(syncHealth = false)
+    }
+
+    fun openMonthCalendar() {
+        viewModelScope.launch {
+            loadMonthCalendar(YearMonth.from(_state.value.selectedDate))
+        }
+    }
+
+    fun shiftCalendarMonth(offset: Long) {
+        val month = _state.value.monthCalendar?.month ?: YearMonth.from(_state.value.selectedDate)
+        viewModelScope.launch {
+            loadMonthCalendar(month.plusMonths(offset))
+        }
+    }
+
+    fun closeMonthCalendar() {
+        _state.update { it.copy(monthCalendar = null) }
+    }
+
+    fun setTheme(theme: AppTheme) {
+        _state.update { it.copy(theme = theme) }
+        viewModelScope.launch {
+            settingsRepository.saveAppTheme(theme)
+        }
     }
 
     fun completeOnboarding(profile: UserProfile, currentWeightKg: Double) {
@@ -317,7 +409,7 @@ class QingChengViewModel(
         if (_state.value.healthSyncing) return
         _state.update { it.copy(healthSyncing = true) }
         viewModelScope.launch {
-            healthManager.syncAndStore(LocalDate.now())
+            healthManager.syncAndStore(_state.value.selectedDate)
                 .onSuccess {
                     _state.update { it.copy(healthSyncing = false) }
                     refreshAll(syncHealth = false)
@@ -336,7 +428,7 @@ class QingChengViewModel(
     fun saveStepOverride(steps: Int) {
         viewModelScope.launch {
             runCatching {
-                repository.saveStepOverride(LocalDate.now(), steps.coerceAtLeast(0))
+                repository.saveStepOverride(_state.value.selectedDate, steps.coerceAtLeast(0))
             }.onSuccess {
                 showMessage("今日步数已调整")
                 refreshAll(syncHealth = false)
@@ -346,7 +438,7 @@ class QingChengViewModel(
 
     fun clearStepOverride() {
         viewModelScope.launch {
-            runCatching { repository.clearStepOverride(LocalDate.now()) }
+            runCatching { repository.clearStepOverride(_state.value.selectedDate) }
                 .onSuccess {
                     showMessage("已恢复 Health Connect 自动步数")
                     refreshAll(syncHealth = true)
@@ -361,7 +453,7 @@ class QingChengViewModel(
             return
         }
         viewModelScope.launch {
-            runCatching { repository.saveWeight(LocalDate.now(), weightKg) }
+            runCatching { repository.saveWeight(_state.value.selectedDate, weightKg) }
                 .onSuccess {
                     showMessage("体重已记录")
                     refreshAll(syncHealth = false)
@@ -382,7 +474,7 @@ class QingChengViewModel(
         viewModelScope.launch {
             runCatching {
                 repository.saveEnergySettings(
-                    LocalDate.now(),
+                    _state.value.selectedDate,
                     mode,
                     adjustmentKcal,
                     manualOverrideKcal,
@@ -394,8 +486,242 @@ class QingChengViewModel(
         }
     }
 
+    fun openInventoryEditor(itemId: String? = null) {
+        val item = itemId?.let { id -> _state.value.inventory.firstOrNull { it.id == id } }
+        _state.update {
+            it.copy(
+                inventoryEditor = InventoryEditorState(
+                    itemId = item?.id,
+                    name = item?.name.orEmpty(),
+                    amount = item?.amount?.let { value -> "%.1f".format(value) }.orEmpty(),
+                    unit = item?.unit.orEmpty(),
+                ),
+            )
+        }
+    }
+
+    fun updateInventoryName(value: String) {
+        _state.update { it.copy(inventoryEditor = it.inventoryEditor?.copy(name = value, error = null)) }
+    }
+
+    fun updateInventoryAmount(value: String) {
+        _state.update {
+            it.copy(
+                inventoryEditor = it.inventoryEditor?.copy(
+                    amount = value.filterIndexed { index, char ->
+                        char.isDigit() || (char == '.' && index > 0 && value.count { c -> c == '.' } <= 1)
+                    },
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun updateInventoryUnit(value: String) {
+        _state.update { it.copy(inventoryEditor = it.inventoryEditor?.copy(unit = value, error = null)) }
+    }
+
+    fun dismissInventoryEditor() {
+        _state.update { it.copy(inventoryEditor = null) }
+    }
+
+    fun saveInventoryItem() {
+        val editor = _state.value.inventoryEditor ?: return
+        val amount = editor.amount.toDoubleOrNull()
+        when {
+            editor.name.isBlank() -> {
+                _state.update { it.copy(inventoryEditor = editor.copy(error = "请填写食材名称")) }
+                return
+            }
+
+            amount == null || amount <= 0.0 -> {
+                _state.update { it.copy(inventoryEditor = editor.copy(error = "数量需要大于 0")) }
+                return
+            }
+
+            editor.unit.isBlank() -> {
+                _state.update { it.copy(inventoryEditor = editor.copy(error = "请填写单位")) }
+                return
+            }
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.saveInventoryItem(
+                    id = editor.itemId,
+                    name = editor.name,
+                    amount = amount,
+                    unit = editor.unit,
+                )
+            }.onSuccess {
+                _state.update { it.copy(inventoryEditor = null) }
+                showMessage(if (editor.itemId == null) "食材已加入冰箱" else "食材已更新")
+                refreshAll(syncHealth = false)
+            }.onFailure {
+                _state.update {
+                    it.copy(inventoryEditor = editor.copy(error = it.message ?: "保存食材失败"))
+                }
+            }
+        }
+    }
+
+    fun deleteInventoryItem() {
+        val editor = _state.value.inventoryEditor ?: return
+        val id = editor.itemId ?: return
+        viewModelScope.launch {
+            runCatching { repository.deleteInventoryItem(id) }
+                .onSuccess {
+                    _state.update { it.copy(inventoryEditor = null) }
+                    showMessage("食材已移出冰箱")
+                    refreshAll(syncHealth = false)
+                }
+                .onFailure { showMessage(it.message ?: "删除食材失败") }
+        }
+    }
+
+    fun openMealPlanner(mealType: MealType = MealType.LUNCH) {
+        val inventoryText = _state.value.inventory
+            .joinToString("、") { "${it.name} ${formatInventoryAmount(it.amount)}${it.unit}" }
+        _state.update {
+            it.copy(
+                mealPlanner = MealPlannerState(
+                    mealType = mealType,
+                    inventoryText = inventoryText,
+                ),
+            )
+        }
+    }
+
+    fun dismissMealPlanner() {
+        _state.update { it.copy(mealPlanner = null) }
+    }
+
+    fun updateMealPlannerInventoryText(value: String) {
+        _state.update {
+            it.copy(mealPlanner = it.mealPlanner?.copy(inventoryText = value, error = null))
+        }
+    }
+
+    fun setMealPlannerType(type: MealType) {
+        _state.update { it.copy(mealPlanner = it.mealPlanner?.copy(mealType = type)) }
+    }
+
+    fun setMealPlannerRecordMeal(record: Boolean) {
+        _state.update {
+            it.copy(
+                mealPlanner = it.mealPlanner?.copy(
+                    recordMeal = record,
+                    deductInventory = if (record) it.mealPlanner.deductInventory else false,
+                ),
+            )
+        }
+    }
+
+    fun setMealPlannerDeductInventory(deduct: Boolean) {
+        _state.update {
+            it.copy(mealPlanner = it.mealPlanner?.copy(deductInventory = deduct))
+        }
+    }
+
+    fun generateMealPlan() {
+        val planner = _state.value.mealPlanner ?: return
+        val profile = _state.value.profile ?: return
+        val today = _state.value.today ?: return
+        if (planner.inventoryText.isBlank()) {
+            _state.update { it.copy(mealPlanner = planner.copy(error = "请先填写现有食材")) }
+            return
+        }
+        _state.update { it.copy(mealPlanner = planner.copy(loading = true, error = null)) }
+        viewModelScope.launch {
+            runCatching {
+                openAiClient.generateMealPlan(
+                    mealType = planner.mealType,
+                    remainingCalories = today.remainingCalories,
+                    targetCalories = today.targetCalories,
+                    weeklyLossKg = profile.weeklyLossKg,
+                    inventoryText = planner.inventoryText,
+                )
+            }.onSuccess { suggestion ->
+                _state.update {
+                    it.copy(
+                        mealPlanner = it.mealPlanner?.copy(
+                            loading = false,
+                            suggestion = suggestion,
+                            error = null,
+                        ),
+                    )
+                }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        mealPlanner = it.mealPlanner?.copy(
+                            loading = false,
+                            error = it.message ?: "生成配餐失败",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmMealPlan() {
+        val planner = _state.value.mealPlanner ?: return
+        val suggestion = planner.suggestion ?: return
+        val selectedDate = _state.value.selectedDate
+        viewModelScope.launch {
+            runCatching {
+                if (planner.recordMeal) {
+                    repository.saveMeal(
+                        date = selectedDate,
+                        mealType = planner.mealType,
+                        rawText = suggestion.description.ifBlank { suggestion.name },
+                        estimate = MealEstimate(
+                            items = listOf(
+                                MealItemEstimate(
+                                    name = suggestion.name,
+                                    amountText = suggestion.description.ifBlank { "AI 配餐" },
+                                    estimatedGrams = null,
+                                    calories = suggestion.calories,
+                                    proteinGrams = suggestion.proteinGrams,
+                                    carbsGrams = suggestion.carbsGrams,
+                                    fatGrams = suggestion.fatGrams,
+                                    confidence = 0.7,
+                                ),
+                            ),
+                            assumptions = suggestion.assumptions,
+                        ),
+                    )
+                }
+                if (planner.recordMeal && planner.deductInventory) {
+                    repository.deductInventory(suggestion.ingredients)
+                }
+            }.onSuccess {
+                _state.update { it.copy(mealPlanner = null) }
+                showMessage(if (planner.recordMeal) "配餐已记录" else "配餐方案已关闭")
+                refreshAll(syncHealth = false)
+            }.onFailure {
+                _state.update { it.copy(mealPlanner = planner.copy(error = it.message ?: "保存配餐失败")) }
+            }
+        }
+    }
+
     fun openMealSheet(type: MealType) {
         _state.update { it.copy(mealSheet = MealSheetState(mealType = type)) }
+    }
+
+    fun openMealEditor(meal: com.qingcheng.app.domain.MealGroup) {
+        _state.update {
+            it.copy(
+                mealSheet = MealSheetState(
+                    editingMealId = meal.id,
+                    mealType = meal.type,
+                    rawText = meal.rawText,
+                    estimate = MealEstimate(
+                        items = meal.items,
+                    ),
+                    editedCalories = meal.calories.toString(),
+                ),
+            )
+        }
     }
 
     fun dismissMealSheet() {
@@ -478,15 +804,25 @@ class QingChengViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                repository.saveMeal(
-                    LocalDate.now(),
-                    sheet.mealType,
-                    sheet.rawText,
-                    estimate,
-                )
+                if (sheet.editingMealId == null) {
+                    repository.saveMeal(
+                        _state.value.selectedDate,
+                        sheet.mealType,
+                        sheet.rawText,
+                        estimate,
+                    )
+                } else {
+                    repository.replaceMeal(
+                        mealId = sheet.editingMealId,
+                        date = _state.value.selectedDate,
+                        mealType = sheet.mealType,
+                        rawText = sheet.rawText,
+                        estimate = estimate,
+                    )
+                }
             }.onSuccess {
                 _state.update { it.copy(mealSheet = null) }
-                showMessage("${sheet.mealType.label}已记录")
+                showMessage(if (sheet.editingMealId == null) "${sheet.mealType.label}已记录" else "${sheet.mealType.label}已更新")
                 refreshAll(syncHealth = false)
             }.onFailure {
                 _state.update {
@@ -629,7 +965,13 @@ class QingChengViewModel(
             it.copy(exerciseSheet = sheet.copy(estimating = true, error = null))
         }
         viewModelScope.launch {
-            runCatching { openAiClient.estimateExercise(sheet.rawText) }
+            runCatching {
+                openAiClient.estimateExercise(
+                    text = sheet.rawText,
+                    weightKg = _state.value.today?.weightKg,
+                    heightCm = _state.value.profile?.heightCm,
+                )
+            }
                 .onSuccess { estimate ->
                     _state.update { current ->
                         val sheet = current.exerciseSheet ?: return@update current
@@ -709,7 +1051,7 @@ class QingChengViewModel(
         viewModelScope.launch {
             runCatching {
                 repository.saveExercise(
-                    date = LocalDate.now(),
+                    date = _state.value.selectedDate,
                     rawText = sheet.rawText,
                     type = definition.name,
                     metrics = sheet.metrics,
@@ -843,6 +1185,10 @@ class QingChengViewModel(
     }
 
     fun checkUpdate(manual: Boolean = true) {
+        if (com.qingcheng.app.BuildConfig.DEBUG) {
+            showMessage("轻秤开发版不检查正式更新")
+            return
+        }
         if (_state.value.updateState == UpdateUiState.Checking) return
         _state.update { it.copy(updateState = UpdateUiState.Checking) }
         viewModelScope.launch {
@@ -961,11 +1307,66 @@ class QingChengViewModel(
         _state.update { it.copy(message = null) }
     }
 
-    private suspend fun buildSnapshot(profile: UserProfile): Pair<TodayUiState, TrendsUiState> {
-        val today = LocalDate.now()
+    private suspend fun loadMonthCalendar(month: YearMonth) {
+        val profile = _state.value.profile ?: return
+        val from = month.atDay(1)
+        val to = month.atEndOfMonth()
+        val health = repository.getHealth(from, to).associateBy { it.epochDay }
+        val settings = repository.getEnergySettings(from, to).associateBy { it.epochDay }
+        val exercises = repository.getExercises(from, to)
+            .groupBy { it.date.toEpochDay() }
+            .mapValues { (_, values) -> values.map { it.exercise } }
         val weights = repository.getWeights()
-        val weightsInLastWeek = weights.filter { it.date >= today.minusDays(6) }
-        val latestWeight = weights.lastOrNull()?.weightKg ?: error("请先记录当前体重")
+        val fallbackWeight = weights.lastOrNull()?.weightKg ?: error("请先记录当前体重")
+        val activeDays = health.keys + settings.keys + exercises.keys
+        val bmr = EnergyCalculator.energyBreakdown(
+            profile = profile,
+            weightKg = fallbackWeight,
+            steps = 0,
+            exercises = emptyList(),
+            mode = EnergyMode.AUTO_ADJUSTED,
+            adjustmentKcal = 0,
+            manualOverrideKcal = null,
+        ).bmrKcal
+        val days = (1..month.lengthOfMonth()).map { day ->
+            val date = month.atDay(day)
+            val epochDay = date.toEpochDay()
+            val expenditure = if (epochDay !in activeDays) {
+                null
+            } else {
+                val weight = weights.lastOrNull { it.date <= date }?.weightKg ?: fallbackWeight
+                val daySettings = settings[epochDay]
+                EnergyCalculator.energyBreakdown(
+                    profile = profile,
+                    weightKg = weight,
+                    steps = health[epochDay]?.effectiveSteps ?: 0,
+                    exercises = exercises[epochDay].orEmpty(),
+                    mode = daySettings?.let { EnergyMode.fromStorage(it.mode) } ?: EnergyMode.AUTO_ADJUSTED,
+                    adjustmentKcal = daySettings?.adjustmentKcal ?: 0,
+                    manualOverrideKcal = daySettings?.manualOverrideKcal,
+                ).finalTotalKcal
+            }
+            CalendarDayState(date = date, expenditureKcal = expenditure)
+        }
+        _state.update {
+            it.copy(
+                monthCalendar = MonthCalendarState(
+                    month = month,
+                    days = days,
+                    basalMetabolismKcal = bmr,
+                ),
+            )
+        }
+    }
+
+    private suspend fun buildSnapshot(
+        profile: UserProfile,
+        selectedDate: LocalDate,
+    ): Pair<TodayUiState, TrendsUiState> {
+        val today = selectedDate
+        val weights = repository.getWeights()
+        val weightsInLastWeek = weights.filter { it.date in today.minusDays(6)..today }
+        val latestWeight = weights.lastOrNull { it.date <= today }?.weightKg ?: error("请先记录当前体重")
         val averageWeight = weightsInLastWeek.takeIf { it.isNotEmpty() }
             ?.map { it.weightKg }
             ?.average()
@@ -1068,7 +1469,7 @@ class QingChengViewModel(
         val meals = repository.getMeals(from, today)
             .groupBy { it.date.toEpochDay() }
             .mapValues { (_, values) -> values.sumOf { it.group.calories } }
-        val latestWeight = weights.lastOrNull()?.weightKg ?: error("请先记录当前体重")
+        val latestWeight = weights.lastOrNull { it.date <= today }?.weightKg ?: error("请先记录当前体重")
         val days = (0 until trendRangeDays).map { offset ->
             val date = from.plusDays(offset.toLong())
             val epochDay = date.toEpochDay()
@@ -1096,6 +1497,48 @@ class QingChengViewModel(
         } else {
             rangeWeights.last().weightKg - rangeWeights.first().weightKg
         }
+        val deficitFrom = today.minusDays(29)
+        val deficitHealth = repository.getHealth(deficitFrom, today).associateBy { it.epochDay }
+        val deficitSettings = repository.getEnergySettings(deficitFrom, today).associateBy { it.epochDay }
+        val deficitExercises = repository.getExercises(deficitFrom, today)
+            .groupBy { it.date.toEpochDay() }
+            .mapValues { (_, values) -> values.map { it.exercise } }
+        val deficitMeals = repository.getMeals(deficitFrom, today)
+            .groupBy { it.date.toEpochDay() }
+            .mapValues { (_, values) -> values.sumOf { it.group.calories } }
+        val deficitSamples = (0 until 30).mapNotNull { offset ->
+            val date = deficitFrom.plusDays(offset.toLong())
+            val epochDay = date.toEpochDay()
+            val intake = deficitMeals[epochDay] ?: return@mapNotNull null
+            if (intake <= 0) return@mapNotNull null
+            val weight = weights.lastOrNull { it.date <= date }?.weightKg ?: latestWeight
+            val daySettings = deficitSettings[epochDay]
+            val expenditure = EnergyCalculator.energyBreakdown(
+                profile = profile,
+                weightKg = weight,
+                steps = deficitHealth[epochDay]?.effectiveSteps ?: 0,
+                exercises = deficitExercises[epochDay].orEmpty(),
+                mode = daySettings?.let { EnergyMode.fromStorage(it.mode) } ?: EnergyMode.AUTO_ADJUSTED,
+                adjustmentKcal = daySettings?.adjustmentKcal ?: 0,
+                manualOverrideKcal = daySettings?.manualOverrideKcal,
+            ).finalTotalKcal
+            expenditure - intake
+        }
+        val averageDeficit = deficitSamples.takeIf { it.isNotEmpty() }
+            ?.average()
+            ?.roundToInt()
+        val projectionDays = 7
+        val plannedProjection = (0..projectionDays).map { offset ->
+            val projected = (latestWeight - profile.weeklyLossKg / 7.0 * offset)
+                .coerceAtLeast(profile.targetWeightKg)
+            WeightProjectionPoint(today.plusDays(offset.toLong()), projected)
+        }
+        val deficitProjection = averageDeficit?.let { deficit ->
+            (0..projectionDays).map { offset ->
+                val projected = latestWeight - deficit / 7700.0 * offset
+                WeightProjectionPoint(today.plusDays(offset.toLong()), projected.coerceAtLeast(25.0))
+            }
+        }.orEmpty()
         return TrendsUiState(
             rangeDays = trendRangeDays,
             days = days,
@@ -1107,6 +1550,10 @@ class QingChengViewModel(
             averageSteps = days.map { it.steps }.averageOrZero(),
             goalDays = days.count { it.intakeKcal in 1..targetCalories },
             targetCalories = targetCalories,
+            plannedWeightProjection = plannedProjection,
+            deficitWeightProjection = deficitProjection,
+            averageDeficitKcal = averageDeficit,
+            deficitSampleDays = deficitSamples.size,
         )
     }
 
@@ -1224,10 +1671,22 @@ class QingChengViewModel(
                 })
             }
         })
+        put("inventory", buildJsonArray {
+            rows.inventory.forEach { item ->
+                add(buildJsonObject {
+                    put("name", item.name)
+                    put("amount", item.amount)
+                    put("unit", item.unit)
+                })
+            }
+        })
     }
 
     private fun List<Int>.averageOrZero(): Int =
         if (isEmpty()) 0 else average().toInt()
+
+    private fun formatInventoryAmount(value: Double): String =
+        if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
 
     companion object {
         private const val LOG_TAG = "QingChengAI"

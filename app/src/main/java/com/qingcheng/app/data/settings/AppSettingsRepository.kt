@@ -12,6 +12,16 @@ import kotlinx.coroutines.Dispatchers
 
 private val Context.settingsDataStore by preferencesDataStore(name = "qingcheng-settings")
 
+enum class AppTheme(val storageValue: String) {
+    MINIMAL("minimal"),
+    GAME("game");
+
+    companion object {
+        fun fromStorage(value: String?): AppTheme =
+            entries.firstOrNull { it.storageValue == value } ?: MINIMAL
+    }
+}
+
 data class ModelSettings(
     val baseUrl: String = "",
     val modelName: String = "",
@@ -68,6 +78,13 @@ class AppSettingsRepository(
         dataStore.edit { it[LAST_UPDATE_CHECK] = at }
     }
 
+    suspend fun appTheme(): AppTheme =
+        AppTheme.fromStorage(dataStore.data.first()[APP_THEME])
+
+    suspend fun saveAppTheme(theme: AppTheme) {
+        dataStore.edit { it[APP_THEME] = theme.storageValue }
+    }
+
     suspend fun clear() {
         dataStore.edit { it.clear() }
     }
@@ -81,6 +98,7 @@ class AppSettingsRepository(
         val OUTPUT_MODALITIES = stringPreferencesKey("model_output_modalities")
         val ENCRYPTED_API_KEY = stringPreferencesKey("model_api_key_encrypted")
         val LAST_UPDATE_CHECK = longPreferencesKey("last_update_check")
+        val APP_THEME = stringPreferencesKey("app_theme")
     }
 }
 

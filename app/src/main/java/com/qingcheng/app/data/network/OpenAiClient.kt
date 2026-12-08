@@ -7,6 +7,9 @@ import com.qingcheng.app.domain.ExerciseMetricType
 import com.qingcheng.app.domain.ExerciseMetrics
 import com.qingcheng.app.domain.MealEstimate
 import com.qingcheng.app.domain.MealItemEstimate
+import com.qingcheng.app.domain.MealPlanIngredient
+import com.qingcheng.app.domain.MealPlanSuggestion
+import com.qingcheng.app.domain.MealType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -45,7 +48,8 @@ class OpenAiClient(
     suspend fun estimateMeal(text: String): MealEstimate {
         val content = chat(
             system = """
-                你是饮食热量估算助手。只返回 JSON，不要 Markdown。
+                你是中文饮食热量估算助手。根据用户描述，按中国常见食物、常见家用份量和常见做法拆分食物。
+                只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
                 返回结构：
                 {
                   "items": [{
@@ -62,7 +66,12 @@ class OpenAiClient(
                   "needsClarification": false,
                   "question": null
                 }
-                热量必须是正整数。信息不足时仍给保守估算，并在 assumptions 中说明。
+                规则：
+                1. calories、proteinGrams、carbsGrams、fatGrams 必须是非负数值，calories 必须是正整数。
+                2. confidence 必须是 0 到 1 的数字。
+                3. amountText 使用“半碗、一杯、一份、两个”等用户能理解的中文份量。
+                4. 信息不足时仍给保守估算，并在 assumptions 中说明关键假设。
+                5. 只有缺少关键信息且无法合理估算时，才把 needsClarification 设为 true 并填写 question。
             """.trimIndent(),
             user = text,
         )
@@ -87,10 +96,20 @@ class OpenAiClient(
         )
     }
 
-    suspend fun estimateExercise(text: String): ExerciseEstimate {
+    suspend fun estimateExercise(
+        text: String,
+        weightKg: Double? = null,
+        heightCm: Double? = null,
+    ): ExerciseEstimate {
+        val context = buildString {
+            append("用户输入：")
+            append(text)
+            weightKg?.takeIf { it > 0 }?.let { append("\n体重：${"%.1f".format(it)} kg") }
+            heightCm?.takeIf { it > 0 }?.let { append("\n身高：${"%.1f".format(it)} cm") }
+        }
         val content = chat(
             system = """
-                你是运动消耗估算助手。只返回 JSON，不要 Markdown。
+                你是中文运动消耗估算助手。只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
                 返回结构：
                 {
                   "type": "跑步",
@@ -106,11 +125,16 @@ class OpenAiClient(
                   "needsClarification": false,
                   "question": null
                 }
-                calculationMode 只能是 DURATION、DISTANCE、COUNT、STEPS、SETS 之一。
-                只填写用户明确提供或可以合理推断的计量，无法推断的字段返回 null。
-                缺少信息时做保守估算并写明假设。
+                规则：
+                1. type 优先使用：跑步、快走、骑行、游泳、跳绳、力量训练、瑜伽、徒步、球类运动、其他运动。
+                2. calculationMode 只能是 DURATION、DISTANCE、COUNT、STEPS、SETS 之一。
+                3. 距离单位固定公里，时长单位固定分钟，个数、步数和组数使用正整数。
+                4. 同一项运动只选择一个主计算方式，避免重复计算。
+                5. 只填写用户明确提供或可以合理推断的计量，无法推断的字段返回 null。
+                6. intensity 只能是“低”“中等”“高”。
+                7. 缺少信息时做保守估算并写明假设。
             """.trimIndent(),
-            user = text,
+            user = context,
         )
         val dto = json.decodeFromString<ExerciseResponseDto>(extractJson(content))
         val metrics = ExerciseMetrics(
@@ -134,6 +158,67 @@ class OpenAiClient(
             assumptions = dto.assumptions,
             needsClarification = dto.needsClarification,
             question = dto.question,
+        )
+    }
+
+    suspend fun generateMealPlan(
+        mealType: MealType,
+        remainingCalories: Int,
+        targetCalories: Int,
+        weeklyLossKg: Double,
+        inventoryText: String,
+    ): MealPlanSuggestion {
+        val content = chat(
+            system = """
+                你是中文减脂配餐助手。根据用户现有食材、目标餐次、当天剩余可摄入热量和减重目标，生成一份可执行的单餐方案。
+                只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
+                返回结构：
+                {
+                  "name": "菜品名称",
+                  "description": "简短说明搭配和份量",
+                  "calories": 480,
+                  "proteinGrams": 38,
+                  "carbsGrams": 45,
+                  "fatGrams": 16,
+                  "ingredients": [
+                    {"name": "鸡胸肉", "amount": 150, "unit": "g"}
+                  ],
+                  "assumptions": ["估算假设"]
+                }
+                规则：
+                1. calories 必须是正整数，并且尽量不超过当天剩余可摄入热量。
+                2. 优先使用库存中的食材，不要编造库存完全没有的主要食材。
+                3. ingredients 只填写本次实际使用的食材和数量，名称尽量与库存名称一致。
+                4. amount 必须大于 0，unit 使用 g、个、颗、份、ml 等明确单位。
+                5. 保持高蛋白、蔬菜充足，符合减脂目标。
+            """.trimIndent(),
+            user = """
+                目标餐次：${mealType.label}
+                当天剩余可摄入：$remainingCalories kcal
+                当天建议摄入：$targetCalories kcal
+                每周减重目标：${"%.1f".format(weeklyLossKg)} kg
+                现有食材：$inventoryText
+            """.trimIndent(),
+            maxTokens = 1400,
+        )
+        val dto = json.decodeFromString<MealPlanResponseDto>(extractJson(content))
+        require(dto.name.isNotBlank()) { "AI 没有返回配餐名称" }
+        require(dto.ingredients.isNotEmpty()) { "AI 没有返回食材用量" }
+        return MealPlanSuggestion(
+            name = dto.name,
+            description = dto.description,
+            calories = dto.calories.coerceIn(1, 10_000),
+            proteinGrams = dto.proteinGrams.coerceAtLeast(0.0),
+            carbsGrams = dto.carbsGrams.coerceAtLeast(0.0),
+            fatGrams = dto.fatGrams.coerceAtLeast(0.0),
+            ingredients = dto.ingredients.map {
+                MealPlanIngredient(
+                    name = it.name,
+                    amount = it.amount.takeIf { amount -> amount > 0.0 } ?: error("配餐食材数量无效"),
+                    unit = it.unit,
+                )
+            },
+            assumptions = dto.assumptions,
         )
     }
 
@@ -365,6 +450,25 @@ private data class ExerciseResponseDto(
     val assumptions: List<String> = emptyList(),
     val needsClarification: Boolean = false,
     val question: String? = null,
+)
+
+@Serializable
+private data class MealPlanResponseDto(
+    val name: String = "",
+    val description: String = "",
+    val calories: Int = 0,
+    val proteinGrams: Double = 0.0,
+    val carbsGrams: Double = 0.0,
+    val fatGrams: Double = 0.0,
+    val ingredients: List<MealPlanIngredientDto> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+private data class MealPlanIngredientDto(
+    val name: String,
+    val amount: Double,
+    val unit: String,
 )
 
 @Serializable

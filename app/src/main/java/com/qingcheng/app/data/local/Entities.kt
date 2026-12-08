@@ -115,3 +115,12 @@ data class DailyEnergySettingsEntity(
     val manualOverrideKcal: Int?,
     val updatedAt: Long,
 )
+
+@Entity(tableName = "inventory_items")
+data class InventoryItemEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val amount: Double,
+    val unit: String,
+    val updatedAt: Long,
+)

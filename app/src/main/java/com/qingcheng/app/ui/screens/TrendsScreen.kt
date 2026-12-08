@@ -26,15 +26,23 @@ import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,7 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.qingcheng.app.domain.TrendDay
+import com.qingcheng.app.domain.WeightProjectionPoint
 import com.qingcheng.app.ui.TrendsUiState
 import com.qingcheng.app.ui.components.BrandTopBar
 import com.qingcheng.app.ui.theme.ChartGrid
@@ -61,6 +72,7 @@ import com.qingcheng.app.ui.theme.SkyInsight
 import com.qingcheng.app.ui.theme.Tomato
 import com.qingcheng.app.ui.theme.White
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.absoluteValue
 import kotlin.math.max
@@ -69,8 +81,10 @@ import kotlin.math.max
 fun TrendsScreen(
     state: TrendsUiState,
     onRangeChange: (Int) -> Unit,
+    onOpenCalendar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showWeightChart by remember { mutableStateOf(false) }
     Column(
         modifier
             .fillMaxSize()
@@ -83,6 +97,7 @@ fun TrendsScreen(
                 leadingIcon = Icons.AutoMirrored.Filled.ShowChart,
                 trailingIcon = Icons.Filled.CalendarToday,
                 trailingDescription = "选择时间段",
+                onTrailingClick = onOpenCalendar,
             )
             Spacer(Modifier.height(14.dp))
             Row(
@@ -104,13 +119,39 @@ fun TrendsScreen(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             TrendHero(state)
             Spacer(Modifier.height(20.dp))
-            WeightPanel(state)
+            WeightPanel(state, onExpand = { showWeightChart = true })
             Spacer(Modifier.height(18.dp))
             IntakePanel(state)
             Spacer(Modifier.height(18.dp))
             SummaryGrid(state)
             Spacer(Modifier.height(14.dp))
             InsightCard(state)
+        }
+    }
+    if (showWeightChart) {
+        Dialog(
+            onDismissRequest = { showWeightChart = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = Paper) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("体重趋势", style = QcText.ScreenTitle, color = Ink)
+                        TextButton(onClick = { showWeightChart = false }) { Text("关闭") }
+                    }
+                    WeightLegend(state)
+                    Spacer(Modifier.height(14.dp))
+                    WeightChartCanvas(
+                        state = state,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1.45f),
+                    )
+                    ForecastNote(state)
+                }
+            }
         }
     }
 }
@@ -177,8 +218,7 @@ private fun TrendHero(state: TrendsUiState) {
 }
 
 @Composable
-private fun WeightPanel(state: TrendsUiState) {
-    val measurer = rememberTextMeasurer()
+private fun WeightPanel(state: TrendsUiState, onExpand: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -192,96 +232,190 @@ private fun WeightPanel(state: TrendsUiState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("体重趋势", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
-            Text("共 ${state.weights.size} 次记录", fontSize = 9.sp, color = InkSoft)
+            TextButton(onClick = onExpand) { Text("放大", fontSize = 9.sp, color = InkSoft) }
         }
-        Spacer(Modifier.height(10.dp))
+        WeightLegend(state)
+        Spacer(Modifier.height(8.dp))
         if (state.weights.isEmpty()) {
             EmptyChart("记录体重后会显示曲线")
         } else {
-            Canvas(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(340f / 142f),
-            ) {
-                val sx = size.width / 340f
-                val sy = size.height / 142f
-                listOf(28f, 72f, 116f).forEach { y ->
-                    drawLine(
-                        color = ChartGrid,
-                        start = Offset(0f, y * sy),
-                        end = Offset(size.width, y * sy),
-                        strokeWidth = 1f,
-                    )
-                }
-                val minWeight = state.weights.minOf { it.weightKg }
-                val maxWeight = state.weights.maxOf { it.weightKg }
-                val range = max(1.0, maxWeight - minWeight)
-                val points = state.weights.mapIndexed { index, record ->
-                    val x = if (state.weights.size == 1) {
-                        size.width / 2
-                    } else {
-                        index.toFloat() / (state.weights.lastIndex) * size.width
-                    }
-                    val y = (28f + ((maxWeight - record.weightKg) / range * 82f).toFloat()) * sy
-                    Offset(x, y)
-                }
-                val line = smoothPath(points)
-                val baseline = 118f * sy
-                val area = Path().apply {
-                    addPath(line)
-                    lineTo(points.last().x, baseline)
-                    lineTo(points.first().x, baseline)
-                    close()
-                }
-                drawPath(
-                    path = area,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Sky.copy(alpha = 0.20f), Sky.copy(alpha = 0f)),
-                    ),
-                )
-                drawPath(
-                    path = line,
-                    color = Sky,
-                    style = Stroke(width = 3f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-                points.forEachIndexed { index, point ->
-                    val radius = if (index == points.lastIndex) 4f * sx else 3f * sx
-                    drawCircle(White, radius, point)
-                    drawCircle(Sky, radius, point, style = Stroke(width = 2f * sx))
-                }
-                val labelStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = MonoFamily,
-                    fontSize = 7.sp,
-                    color = ChartLabel,
-                )
-                val labels = if (state.weights.size <= 7) {
-                    state.weights.map { it.date.format(DateTimeFormatter.ofPattern("M.d")) }
-                } else {
-                    listOf(
-                        state.days.first().date,
-                        state.days[state.days.size / 2].date,
-                        state.days.last().date,
-                    ).map { it.format(DateTimeFormatter.ofPattern("M.d")) }
-                }
-                labels.forEachIndexed { index, label ->
-                    val pointIndex = when {
-                        labels.size == 1 -> 0
-                        labels.size == state.weights.size -> index
-                        else -> index * state.weights.lastIndex / (labels.size - 1)
-                    }
-                    val layout = measurer.measure(label, labelStyle)
-                    drawText(
-                        textLayoutResult = layout,
-                        topLeft = Offset(
-                            points[pointIndex].x - layout.size.width / 2f,
-                            133f * sy,
-                        ),
-                    )
-                }
-            }
+            WeightChartCanvas(
+                state = state,
+                modifier = Modifier.fillMaxWidth().aspectRatio(340f / 150f).clickable(onClick = onExpand),
+            )
+            Spacer(Modifier.height(8.dp))
+            ForecastNote(state)
         }
     }
 }
+
+@Composable
+private fun WeightLegend(state: TrendsUiState) {
+    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        LegendLine(Sky, "实际", dashed = false)
+        LegendLine(LimeDeep, "按计划", dashed = true)
+        if (state.deficitWeightProjection.isNotEmpty()) {
+            LegendLine(Tomato, "按热量缺口", dashed = true)
+        }
+    }
+}
+
+@Composable
+private fun LegendLine(color: Color, text: String, dashed: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(width = 16.dp, height = 4.dp)) {
+            drawLine(
+                color = color,
+                start = Offset(0f, size.height / 2f),
+                end = Offset(size.width, size.height / 2f),
+                strokeWidth = 2.dp.toPx(),
+                pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(6f, 4f)) else null,
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(text, fontSize = 7.sp, color = InkSoft)
+    }
+}
+
+@Composable
+private fun WeightChartCanvas(
+    state: TrendsUiState,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    Canvas(modifier) {
+        val today = state.days.last().date
+        val start = state.days.first().date
+        val historyDays = ChronoUnit.DAYS.between(start, today).coerceAtLeast(1)
+        val todayX = size.width * 0.68f
+        fun xFor(date: java.time.LocalDate): Float {
+            return if (date <= today) {
+                ChronoUnit.DAYS.between(start, date).toFloat() / historyDays * todayX
+            } else {
+                todayX + ChronoUnit.DAYS.between(today, date).toFloat() / 7f * (size.width - todayX)
+            }
+        }
+
+        listOf(0.2f, 0.52f, 0.82f).forEach { fraction ->
+            drawLine(
+                color = ChartGrid,
+                start = Offset(0f, size.height * fraction),
+                end = Offset(size.width, size.height * fraction),
+                strokeWidth = 1f,
+            )
+        }
+        drawRect(
+            color = PaperDeep.copy(alpha = 0.7f),
+            topLeft = Offset(todayX, 0f),
+            size = Size(size.width - todayX, size.height),
+        )
+        drawLine(
+            color = Line,
+            start = Offset(todayX, 0f),
+            end = Offset(todayX, size.height * 0.9f),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)),
+        )
+
+        val allWeights = state.weights.map { it.weightKg } +
+            state.plannedWeightProjection.map { it.weightKg } +
+            state.deficitWeightProjection.map { it.weightKg }
+        val minWeight = allWeights.minOrNull() ?: return@Canvas
+        val maxWeight = allWeights.maxOrNull() ?: return@Canvas
+        val range = max(1.0, maxWeight - minWeight)
+        fun yFor(weight: Double): Float =
+            (size.height * 0.18f + ((maxWeight - weight) / range * size.height * 0.58).toFloat())
+
+        val actualPoints = state.weights.map { Offset(xFor(it.date), yFor(it.weightKg)) }
+        if (actualPoints.isNotEmpty()) {
+            val line = smoothPath(actualPoints)
+            val baseline = size.height * 0.86f
+            val area = Path().apply {
+                addPath(line)
+                lineTo(actualPoints.last().x, baseline)
+                lineTo(actualPoints.first().x, baseline)
+                close()
+            }
+            drawPath(
+                area,
+                brush = Brush.verticalGradient(listOf(Sky.copy(alpha = 0.2f), Sky.copy(alpha = 0f))),
+            )
+            drawPath(
+                line,
+                color = Sky,
+                style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            actualPoints.forEach { point ->
+                drawCircle(White, 3.5.dp.toPx(), point)
+                drawCircle(Sky, 3.5.dp.toPx(), point, style = Stroke(2.dp.toPx()))
+            }
+        }
+
+        fun drawProjection(points: List<WeightProjectionPoint>, color: Color, dash: FloatArray) {
+            if (points.isEmpty()) return
+            val offsets = points.map { Offset(xFor(it.date), yFor(it.weightKg)) }
+            val path = Path().apply {
+                moveTo(offsets.first().x, offsets.first().y)
+                offsets.drop(1).forEach { lineTo(it.x, it.y) }
+            }
+            drawPath(
+                path,
+                color = color,
+                style = Stroke(
+                    width = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(dash),
+                ),
+            )
+            offsets.lastOrNull()?.let { drawCircle(White, 3.5.dp.toPx(), it); drawCircle(color, 3.5.dp.toPx(), it, style = Stroke(2.dp.toPx())) }
+        }
+
+        drawProjection(state.plannedWeightProjection, LimeDeep, floatArrayOf(9f, 7f))
+        drawProjection(state.deficitWeightProjection, Tomato, floatArrayOf(6f, 6f))
+
+        val labelStyle = androidx.compose.ui.text.TextStyle(
+            fontFamily = MonoFamily,
+            fontSize = 7.sp,
+            color = ChartLabel,
+        )
+        listOf(
+            start.format(DateTimeFormatter.ofPattern("M.d")),
+            "今天",
+            today.plusDays(7).format(DateTimeFormatter.ofPattern("M.d")),
+        ).forEachIndexed { index, label ->
+            val layout = measurer.measure(label, labelStyle)
+            val x = when (index) {
+                0 -> 0f
+                1 -> todayX
+                else -> size.width - layout.size.width
+            }
+            drawText(layout, topLeft = Offset(x, size.height - layout.size.height))
+        }
+    }
+}
+
+@Composable
+private fun ForecastNote(state: TrendsUiState) {
+    val planChange = state.plannedWeightProjection.lastOrNull()?.weightKg
+        ?.let { it - state.latestWeightKg }
+    val deficitChange = state.deficitWeightProjection.lastOrNull()?.weightKg
+        ?.let { it - state.latestWeightKg }
+    val text = if (state.averageDeficitKcal == null) {
+        "最近 30 天饮食记录不足，暂时无法生成热量缺口预测。按计划预计未来 7 天 ${signedKg(planChange)}。"
+    } else {
+        "前 30 天平均热量缺口 ${state.averageDeficitKcal} kcal/日，基于 ${state.deficitSampleDays} 天记录，预计未来 7 天 ${signedKg(deficitChange)}；按计划预计 ${signedKg(planChange)}。"
+    }
+    Text(
+        text,
+        fontSize = 8.sp,
+        lineHeight = 13.sp,
+        color = InkSoft,
+        modifier = Modifier.fillMaxWidth().background(PaperDeep, RoundedCornerShape(8.dp)).padding(9.dp),
+    )
+}
+
+private fun signedKg(value: Double?): String =
+    if (value == null) "无法估算" else if (value > 0) "+%.1f kg".format(value) else "%.1f kg".format(value)
 
 private fun smoothPath(points: List<Offset>): Path {
     val path = Path()

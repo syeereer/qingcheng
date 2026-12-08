@@ -78,7 +78,11 @@ fun MealEntrySheet(
                 .padding(start = 18.dp, end = 18.dp, bottom = 26.dp),
         ) {
             SheetHeader(
-                title = "记一餐 · ${state.mealType.label}",
+                title = if (state.editingMealId == null) {
+                    "记一餐 · ${state.mealType.label}"
+                } else {
+                    "修改${state.mealType.label}"
+                },
                 onDismiss = onDismiss,
             )
             Spacer(Modifier.height(12.dp))
@@ -112,7 +116,7 @@ fun MealEntrySheet(
                         modifier = Modifier.weight(1f),
                     )
                     PrimarySheetButton(
-                        text = "确认记录",
+                        text = if (state.editingMealId == null) "确认记录" else "保存修改",
                         icon = Icons.Filled.AutoAwesome,
                         onClick = onConfirm,
                         modifier = Modifier.weight(1f),
@@ -137,7 +141,7 @@ fun MealEntrySheet(
                         modifier = Modifier.weight(1f),
                     )
                     PrimarySheetButton(
-                        text = "确认记录",
+                        text = if (state.editingMealId == null) "确认记录" else "保存修改",
                         icon = Icons.Filled.AutoAwesome,
                         onClick = onConfirm,
                         modifier = Modifier.weight(1f),

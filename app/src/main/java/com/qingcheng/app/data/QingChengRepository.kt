@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.qingcheng.app.data.local.DailyEnergySettingsEntity
 import com.qingcheng.app.data.local.ExerciseEntryEntity
 import com.qingcheng.app.data.local.HealthDailyEntity
+import com.qingcheng.app.data.local.InventoryItemEntity
 import com.qingcheng.app.data.local.MealEntryEntity
 import com.qingcheng.app.data.local.MealGroupMapper
 import com.qingcheng.app.data.local.MealItemEntity
@@ -15,6 +16,7 @@ import com.qingcheng.app.domain.EnergyMode
 import com.qingcheng.app.domain.ExerciseRecord
 import com.qingcheng.app.domain.ExerciseMetricType
 import com.qingcheng.app.domain.ExerciseMetrics
+import com.qingcheng.app.domain.InventoryItem
 import com.qingcheng.app.domain.MealEstimate
 import com.qingcheng.app.domain.MealGroup
 import com.qingcheng.app.domain.MealType
@@ -75,7 +77,35 @@ class QingChengRepository(
         rawText: String,
         estimate: MealEstimate,
     ) {
-        val mealId = UUID.randomUUID().toString()
+        insertMeal(
+            mealId = UUID.randomUUID().toString(),
+            date = date,
+            mealType = mealType,
+            rawText = rawText,
+            estimate = estimate,
+        )
+    }
+
+    suspend fun replaceMeal(
+        mealId: String,
+        date: LocalDate,
+        mealType: MealType,
+        rawText: String,
+        estimate: MealEstimate,
+    ) {
+        database.withTransaction {
+            database.mealDao().deleteMeal(mealId)
+            insertMeal(mealId, date, mealType, rawText, estimate)
+        }
+    }
+
+    private suspend fun insertMeal(
+        mealId: String,
+        date: LocalDate,
+        mealType: MealType,
+        rawText: String,
+        estimate: MealEstimate,
+    ) {
         val now = System.currentTimeMillis()
         database.mealDao().insertWithItems(
             MealEntryEntity(
@@ -193,6 +223,55 @@ class QingChengRepository(
         )
     }
 
+    suspend fun getInventory(): List<InventoryItem> =
+        database.inventoryDao().getAll().map {
+            InventoryItem(
+                id = it.id,
+                name = it.name,
+                amount = it.amount,
+                unit = it.unit,
+            )
+        }
+
+    suspend fun saveInventoryItem(
+        id: String?,
+        name: String,
+        amount: Double,
+        unit: String,
+    ) {
+        database.inventoryDao().upsert(
+            InventoryItemEntity(
+                id = id ?: UUID.randomUUID().toString(),
+                name = name.trim(),
+                amount = amount,
+                unit = unit.trim(),
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun deleteInventoryItem(id: String) {
+        database.inventoryDao().delete(id)
+    }
+
+    suspend fun deductInventory(usages: List<com.qingcheng.app.domain.MealPlanIngredient>) {
+        database.withTransaction {
+            val items = database.inventoryDao().getAll()
+            usages.forEach { usage ->
+                val item = items.firstOrNull {
+                    it.name.equals(usage.name.trim(), ignoreCase = true) &&
+                        it.unit.equals(usage.unit.trim(), ignoreCase = true)
+                } ?: return@forEach
+                val remaining = item.amount - usage.amount
+                if (remaining > 0.0) {
+                    database.inventoryDao().upsert(item.copy(amount = remaining, updatedAt = System.currentTimeMillis()))
+                } else {
+                    database.inventoryDao().delete(item.id)
+                }
+            }
+        }
+    }
+
     suspend fun clearAllData() {
         database.withTransaction {
             database.maintenanceDao().clearMealItems()
@@ -202,6 +281,7 @@ class QingChengRepository(
             database.maintenanceDao().clearEnergySettings()
             database.maintenanceDao().clearWeights()
             database.maintenanceDao().clearProfile()
+            database.maintenanceDao().clearInventory()
         }
     }
 
@@ -212,6 +292,7 @@ class QingChengRepository(
         exercises = database.exerciseDao().getBetween(Long.MIN_VALUE, Long.MAX_VALUE),
         health = database.healthDao().getAll(),
         energySettings = database.energySettingsDao().getAll(),
+        inventory = database.inventoryDao().getAll(),
     )
 }
 
@@ -232,6 +313,7 @@ data class ExportRows(
     val exercises: List<ExerciseEntryEntity>,
     val health: List<HealthDailyEntity>,
     val energySettings: List<DailyEnergySettingsEntity>,
+    val inventory: List<InventoryItemEntity>,
 )
 
 private fun ProfileEntity.toDomain(): UserProfile = UserProfile(

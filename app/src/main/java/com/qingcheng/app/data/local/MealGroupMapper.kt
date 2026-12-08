@@ -6,6 +6,7 @@ import com.qingcheng.app.domain.MealType
 
 object MealGroupMapper {
     fun toDomain(meal: MealWithItems): MealGroup = MealGroup(
+        id = meal.meal.id,
         type = MealType.fromStorage(meal.meal.mealType),
         rawText = meal.meal.rawText,
         items = meal.items.map {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -16,10 +17,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,10 +38,15 @@ import com.qingcheng.app.ui.components.MealEntrySheet
 import com.qingcheng.app.ui.navigation.AppDestination
 import com.qingcheng.app.ui.navigation.QingChengNavHost
 import com.qingcheng.app.ui.screens.OnboardingScreen
+import com.qingcheng.app.ui.screens.InventoryEditorDialog
+import com.qingcheng.app.ui.screens.InventoryScreen
+import com.qingcheng.app.ui.screens.MealPlannerScreen
+import com.qingcheng.app.ui.screens.MonthCalendarScreen
 import com.qingcheng.app.ui.screens.SettingsScreen
 import com.qingcheng.app.ui.screens.TodayScreen
 import com.qingcheng.app.ui.screens.TrendsScreen
 import java.time.LocalDate
+import com.qingcheng.app.ui.theme.Paper
 
 @Composable
 fun QingChengApp(viewModel: QingChengViewModel) {
@@ -42,6 +54,7 @@ fun QingChengApp(viewModel: QingChengViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+    var showInventory by rememberSaveable { mutableStateOf(false) }
     val healthPermissionLauncher = rememberLauncherForActivityResult(
         PermissionController.createRequestPermissionResultContract(),
     ) { granted ->
@@ -113,6 +126,12 @@ fun QingChengApp(viewModel: QingChengViewModel) {
                                 onResetSteps = viewModel::clearStepOverride,
                                 onEditWeight = viewModel::saveWeight,
                                 onSaveEnergy = viewModel::saveEnergySettings,
+                                onOpenInventory = { showInventory = true },
+                                onPlanMeal = { viewModel.openMealPlanner() },
+                                onPreviousDate = viewModel::selectPreviousDate,
+                                onNextDate = viewModel::selectNextDate,
+                                onOpenCalendar = viewModel::openMonthCalendar,
+                                onEditMeal = viewModel::openMealEditor,
                             )
                         }
 
@@ -120,6 +139,7 @@ fun QingChengApp(viewModel: QingChengViewModel) {
                             TrendsScreen(
                                 state = trends,
                                 onRangeChange = viewModel::setTrendRange,
+                                onOpenCalendar = viewModel::openMonthCalendar,
                             )
                         }
 
@@ -135,6 +155,7 @@ fun QingChengApp(viewModel: QingChengViewModel) {
                             onSyncHealth = viewModel::syncHealth,
                             onOpenHealthSyncSettings = viewModel::openHealthSharingSettings,
                             onSaveProfile = viewModel::updateProfile,
+                            onThemeChange = viewModel::setTheme,
                             onLoadModels = viewModel::loadModels,
                             onTestConnection = viewModel::testConnection,
                             onCheckUpdate = { viewModel.checkUpdate(manual = true) },
@@ -191,5 +212,76 @@ fun QingChengApp(viewModel: QingChengViewModel) {
             onConfirm = viewModel::confirmExercise,
             onDismiss = viewModel::dismissExerciseSheet,
         )
+    }
+    if (showInventory) {
+        Dialog(
+            onDismissRequest = { showInventory = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = Paper) {
+                InventoryScreen(
+                    items = state.inventory,
+                    onBack = { showInventory = false },
+                    onAdd = viewModel::openInventoryEditor,
+                    onEdit = { viewModel.openInventoryEditor(it.id) },
+                    onPlanMeal = {
+                        showInventory = false
+                        viewModel.openMealPlanner()
+                    },
+                )
+            }
+        }
+    }
+    state.inventoryEditor?.let { editor ->
+        InventoryEditorDialog(
+            state = editor,
+            onNameChange = viewModel::updateInventoryName,
+            onAmountChange = viewModel::updateInventoryAmount,
+            onUnitChange = viewModel::updateInventoryUnit,
+            onSave = viewModel::saveInventoryItem,
+            onDelete = viewModel::deleteInventoryItem,
+            onDismiss = viewModel::dismissInventoryEditor,
+        )
+    }
+    state.mealPlanner?.let { planner ->
+        Dialog(
+            onDismissRequest = viewModel::dismissMealPlanner,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = Paper) {
+                MealPlannerScreen(
+                    state = planner,
+                    remainingCalories = state.today?.remainingCalories ?: 0,
+                    targetCalories = state.today?.targetCalories ?: 0,
+                    onBack = viewModel::dismissMealPlanner,
+                    onInventoryTextChange = viewModel::updateMealPlannerInventoryText,
+                    onMealTypeChange = viewModel::setMealPlannerType,
+                    onGenerate = viewModel::generateMealPlan,
+                    onRecordChange = viewModel::setMealPlannerRecordMeal,
+                    onDeductInventoryChange = viewModel::setMealPlannerDeductInventory,
+                    onConfirm = viewModel::confirmMealPlan,
+                )
+            }
+        }
+    }
+    state.monthCalendar?.let { calendar ->
+        Dialog(
+            onDismissRequest = viewModel::closeMonthCalendar,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = Paper) {
+                MonthCalendarScreen(
+                    state = calendar,
+                    selectedDate = state.selectedDate,
+                    onBack = viewModel::closeMonthCalendar,
+                    onPreviousMonth = { viewModel.shiftCalendarMonth(-1) },
+                    onNextMonth = { viewModel.shiftCalendarMonth(1) },
+                    onSelectDate = {
+                        viewModel.selectDate(it)
+                        viewModel.closeMonthCalendar()
+                    },
+                )
+            }
+        }
     }
 }
