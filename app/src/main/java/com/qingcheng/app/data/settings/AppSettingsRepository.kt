@@ -13,13 +13,13 @@ import kotlinx.coroutines.Dispatchers
 private val Context.settingsDataStore by preferencesDataStore(name = "qingcheng-settings")
 
 data class ModelSettings(
-    val baseUrl: String = "http://tencent-dsh:8080/v1",
+    val baseUrl: String = "",
     val modelName: String = "",
     val apiKey: String = "",
     val modelDisplayName: String = "",
     val reasoningEffort: String = "",
-    val inputModalities: List<String> = listOf("text"),
-    val outputModalities: List<String> = listOf("text"),
+    val inputModalities: List<String> = emptyList(),
+    val outputModalities: List<String> = emptyList(),
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && modelName.isNotBlank() && apiKey.isNotBlank()
@@ -34,12 +34,12 @@ class AppSettingsRepository(
     suspend fun modelSettings(): ModelSettings {
         val preferences = dataStore.data.first()
         return ModelSettings(
-            baseUrl = preferences[BASE_URL] ?: ModelSettings().baseUrl,
+            baseUrl = preferences[BASE_URL].orEmpty(),
             modelName = preferences[MODEL_NAME].orEmpty(),
             modelDisplayName = preferences[MODEL_DISPLAY_NAME].orEmpty(),
             reasoningEffort = preferences[REASONING_EFFORT].orEmpty(),
-            inputModalities = preferences[INPUT_MODALITIES].toModalityList("text"),
-            outputModalities = preferences[OUTPUT_MODALITIES].toModalityList("text"),
+            inputModalities = preferences[INPUT_MODALITIES].toModalityList(),
+            outputModalities = preferences[OUTPUT_MODALITIES].toModalityList(),
             apiKey = withContext(Dispatchers.IO) {
                 cipher.decrypt(preferences[ENCRYPTED_API_KEY].orEmpty())
             },
@@ -84,9 +84,9 @@ class AppSettingsRepository(
     }
 }
 
-private fun String?.toModalityList(fallback: String): List<String> =
+private fun String?.toModalityList(): List<String> =
     this?.split(',')
         ?.map(String::trim)
         ?.filter(String::isNotBlank)
         ?.takeIf(List<String>::isNotEmpty)
-        ?: listOf(fallback)
+        ?: emptyList()

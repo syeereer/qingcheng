@@ -134,6 +134,7 @@ fun QingChengApp(viewModel: QingChengViewModel) {
                             },
                             onSyncHealth = viewModel::syncHealth,
                             onOpenHealthSyncSettings = viewModel::openHealthSharingSettings,
+                            onSaveProfile = viewModel::updateProfile,
                             onLoadModels = viewModel::loadModels,
                             onTestConnection = viewModel::testConnection,
                             onCheckUpdate = { viewModel.checkUpdate(manual = true) },

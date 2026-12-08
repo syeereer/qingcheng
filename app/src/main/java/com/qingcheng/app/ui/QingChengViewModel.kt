@@ -236,6 +236,40 @@ class QingChengViewModel(
         }
     }
 
+    fun updateProfile(profile: UserProfile) {
+        val currentWeightKg = _state.value.today?.weightKg
+        if (currentWeightKg == null) {
+            showMessage("请先记录当前体重")
+            return
+        }
+        if (profile.birthYear !in 1900..LocalDate.now().year - 14) {
+            showMessage("请填写有效的出生年份")
+            return
+        }
+        if (profile.heightCm !in 100.0..250.0) {
+            showMessage("身高应在 100–250 cm 之间")
+            return
+        }
+        if (profile.targetWeightKg !in 25.0..350.0 || profile.targetWeightKg >= currentWeightKg) {
+            showMessage("目标体重需要低于当前体重")
+            return
+        }
+        if (profile.weeklyLossKg !in 0.1..1.0) {
+            showMessage("请选择有效的每周减重速度")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.saveProfile(profile, currentWeightKg, LocalDate.now().toEpochDay())
+            }.onSuccess {
+                showMessage("身体与目标已更新")
+                refreshAll(syncHealth = false)
+            }.onFailure {
+                showMessage(it.message ?: "保存身体与目标失败")
+            }
+        }
+    }
+
     fun onHealthPermissionsResult(granted: Set<String>) {
         val hasSteps = granted.contains(healthManager.stepsPermission)
         _state.update {
@@ -275,7 +309,7 @@ class QingChengViewModel(
 
     fun openHealthSharingSettings() {
         if (!healthManager.openHealthSharingSettings()) {
-            showMessage("未找到一加健康，请到系统设置中开启 Health Connect 数据共享")
+            showMessage("未找到系统健康应用，请到系统设置中开启 Health Connect 数据共享")
         }
     }
 
@@ -605,14 +639,20 @@ class QingChengViewModel(
                         val mode = estimate.preferredMetric
                             ?.takeIf { it in definition.supportedMetrics }
                             ?: ExerciseCatalog.preferredMetric(definition, estimate.metrics)
-                        val local = ExerciseCatalog.calculate(
-                            definition = definition,
-                            mode = mode,
-                            metrics = estimate.metrics,
-                            weightKg = current.today?.weightKg ?: 70.0,
-                            heightCm = current.profile?.heightCm ?: 165.0,
-                            intensity = estimate.intensity,
-                        )
+                        val weightKg = current.today?.weightKg
+                        val heightCm = current.profile?.heightCm
+                        val local = if (weightKg != null && heightCm != null) {
+                            ExerciseCatalog.calculate(
+                                definition = definition,
+                                mode = mode,
+                                metrics = estimate.metrics,
+                                weightKg = weightKg,
+                                heightCm = heightCm,
+                                intensity = estimate.intensity,
+                            )
+                        } else {
+                            null
+                        }
                         val calories = local?.calories
                             ?: estimate.estimatedCalories.coerceAtLeast(1)
                         current.copy(
@@ -694,19 +734,29 @@ class QingChengViewModel(
 
     private fun recalculateExerciseSheet(sheet: ExerciseSheetState): ExerciseSheetState {
         val definition = ExerciseCatalog.definitionFor(sheet.typeKey)
-        val calculation = ExerciseCatalog.calculate(
-            definition = definition,
-            mode = sheet.calculationMode,
-            metrics = sheet.metrics,
-            weightKg = _state.value.today?.weightKg ?: 70.0,
-            heightCm = _state.value.profile?.heightCm ?: 165.0,
-            intensity = sheet.intensity,
-        )
+        val weightKg = _state.value.today?.weightKg
+        val heightCm = _state.value.profile?.heightCm
+        val calculation = if (weightKg != null && heightCm != null) {
+            ExerciseCatalog.calculate(
+                definition = definition,
+                mode = sheet.calculationMode,
+                metrics = sheet.metrics,
+                weightKg = weightKg,
+                heightCm = heightCm,
+                intensity = sheet.intensity,
+            )
+        } else {
+            null
+        }
         return if (calculation == null) {
             sheet.copy(
                 calculatedCalories = null,
                 formula = ExerciseCatalog.formulaText(definition, sheet.calculationMode),
-                explanation = "请填写${sheet.calculationMode.label}后计算。",
+                explanation = if (weightKg == null || heightCm == null) {
+                    "请先完善身体资料和当前体重。"
+                } else {
+                    "请填写${sheet.calculationMode.label}后计算。"
+                },
                 assumptions = listOf(definition.note),
             )
         } else {
@@ -915,7 +965,7 @@ class QingChengViewModel(
         val today = LocalDate.now()
         val weights = repository.getWeights()
         val weightsInLastWeek = weights.filter { it.date >= today.minusDays(6) }
-        val latestWeight = weights.lastOrNull()?.weightKg ?: 70.0
+        val latestWeight = weights.lastOrNull()?.weightKg ?: error("请先记录当前体重")
         val averageWeight = weightsInLastWeek.takeIf { it.isNotEmpty() }
             ?.map { it.weightKg }
             ?.average()
@@ -1018,7 +1068,7 @@ class QingChengViewModel(
         val meals = repository.getMeals(from, today)
             .groupBy { it.date.toEpochDay() }
             .mapValues { (_, values) -> values.sumOf { it.group.calories } }
-        val latestWeight = weights.lastOrNull()?.weightKg ?: 70.0
+        val latestWeight = weights.lastOrNull()?.weightKg ?: error("请先记录当前体重")
         val days = (0 until trendRangeDays).map { offset ->
             val date = from.plusDays(offset.toLong())
             val epochDay = date.toEpochDay()

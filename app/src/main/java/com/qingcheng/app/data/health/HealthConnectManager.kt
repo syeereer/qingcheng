@@ -62,6 +62,9 @@ class HealthConnectManager(
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (tryStart(intent)) return true
         }
+        val healthConnectSettings = Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (tryStart(healthConnectSettings)) return true
         return false
     }
 

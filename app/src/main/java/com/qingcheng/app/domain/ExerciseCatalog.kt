@@ -229,7 +229,7 @@ object ExerciseCatalog {
         intensity: String,
     ): ExerciseCalculation? {
         if (mode !in definition.supportedMetrics) return null
-        val weight = weightKg.takeIf { it > 0.0 } ?: 70.0
+        val weight = weightKg.takeIf { it > 0.0 } ?: return null
         val intensityFactor = when (intensity) {
             "低" -> 0.85
             "高" -> 1.2
@@ -253,7 +253,8 @@ object ExerciseCatalog {
 
             ExerciseMetricType.STEPS -> {
                 val steps = metrics.stepsValue?.takeIf { it > 0 } ?: return null
-                val strideMeters = heightCm.coerceAtLeast(100.0) * 0.415 / 100.0
+                val validHeight = heightCm.takeIf { it in 100.0..250.0 } ?: return null
+                val strideMeters = validHeight * 0.415 / 100.0
                 val distanceKm = steps * strideMeters / 1000.0
                 (weight * distanceKm * 0.53).roundToInt()
             }

@@ -579,7 +579,7 @@ private fun HealthPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "未收到一加健康步数",
+                        "未收到系统健康应用步数",
                         fontSize = 8.sp,
                         color = OnInk58,
                     )

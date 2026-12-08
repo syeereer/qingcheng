@@ -25,8 +25,8 @@ android {
         applicationId = "com.qingcheng.app"
         minSdk = 34
         targetSdk = 36
-        versionCode = providers.gradleProperty("appVersionCode").getOrElse("3").toInt()
-        versionName = providers.gradleProperty("appVersionName").getOrElse("0.1.2")
+        versionCode = providers.gradleProperty("appVersionCode").getOrElse("4").toInt()
+        versionName = providers.gradleProperty("appVersionName").getOrElse("0.1.3")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

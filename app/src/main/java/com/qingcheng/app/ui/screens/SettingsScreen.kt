@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -63,6 +66,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.qingcheng.app.BuildConfig
 import com.qingcheng.app.data.settings.ModelSettings
+import com.qingcheng.app.domain.Sex
+import com.qingcheng.app.domain.UserProfile
 import com.qingcheng.app.ui.QingChengUiState
 import com.qingcheng.app.ui.UpdateUiState
 import com.qingcheng.app.ui.components.BrandTopBar
@@ -79,6 +84,8 @@ import com.qingcheng.app.ui.theme.QcText
 import com.qingcheng.app.ui.theme.TomatoBorder
 import com.qingcheng.app.ui.theme.TomatoTint
 import com.qingcheng.app.ui.theme.White
+import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -86,6 +93,7 @@ fun SettingsScreen(
     onRequestHealthPermission: () -> Unit,
     onSyncHealth: () -> Unit,
     onOpenHealthSyncSettings: () -> Unit,
+    onSaveProfile: (UserProfile) -> Unit,
     onLoadModels: (String, String) -> Unit,
     onTestConnection: (ModelSettings) -> Unit,
     onCheckUpdate: () -> Unit,
@@ -98,6 +106,9 @@ fun SettingsScreen(
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
+    var showProfileEditor by rememberSaveable { mutableStateOf(false) }
+    var showGoalEditor by rememberSaveable { mutableStateOf(false) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
     var showExerciseMethods by rememberSaveable { mutableStateOf(false) }
     var showModelSettings by rememberSaveable { mutableStateOf(false) }
 
@@ -121,6 +132,7 @@ fun SettingsScreen(
                 title = "设置",
                 leadingIcon = Icons.Filled.Tune,
                 trailingIcon = Icons.Filled.Info,
+                onTrailingClick = { showAbout = true },
                 trailingDescription = "关于",
             )
             Spacer(Modifier.height(14.dp))
@@ -137,6 +149,7 @@ fun SettingsScreen(
                     state.profile?.let {
                         "${it.sex.label} · ${it.birthYear} 年 · ${it.heightCm.toInt()} cm"
                     } ?: "尚未设置",
+                    onClick = { showProfileEditor = true },
                 )
                 Hairline()
                 SettingsRow(
@@ -146,6 +159,7 @@ fun SettingsScreen(
                         "%.1f kg → %.1f kg".format(it.weightKg, it.targetWeightKg)
                     } ?: "尚未设置",
                     trailingText = state.profile?.let { "${it.weeklyLossKg} kg / 周" },
+                    onClick = { showGoalEditor = true },
                 )
             }
             Spacer(Modifier.height(22.dp))
@@ -202,8 +216,8 @@ fun SettingsScreen(
                 Hairline()
                 SettingsRow(
                     Icons.Filled.Sync,
-                    "一加健康同步",
-                    "步数为 0 时，直接打开一加健康的 Health Connect 数据共享页面",
+                    "健康同步",
+                    "步数为 0 时，打开系统健康应用的数据共享页面",
                     onClick = onOpenHealthSyncSettings,
                 )
             }
@@ -359,6 +373,30 @@ fun SettingsScreen(
             }
         }
     }
+    if (showProfileEditor && state.profile != null) {
+        ProfileEditorDialog(
+            profile = state.profile,
+            onDismiss = { showProfileEditor = false },
+            onSave = {
+                showProfileEditor = false
+                onSaveProfile(it)
+            },
+        )
+    }
+    if (showGoalEditor && state.profile != null) {
+        GoalEditorDialog(
+            profile = state.profile,
+            currentWeightKg = state.today?.weightKg,
+            onDismiss = { showGoalEditor = false },
+            onSave = {
+                showGoalEditor = false
+                onSaveProfile(it)
+            },
+        )
+    }
+    if (showAbout) {
+        AboutDialog(onDismiss = { showAbout = false })
+    }
 }
 
 private fun reasoningEffortLabel(value: String): String? = when (value.lowercase()) {
@@ -369,6 +407,297 @@ private fun reasoningEffortLabel(value: String): String? = when (value.lowercase
     "max" -> "最大"
     else -> null
 }
+
+@Composable
+private fun ProfileEditorDialog(
+    profile: UserProfile,
+    onDismiss: () -> Unit,
+    onSave: (UserProfile) -> Unit,
+) {
+    var sex by remember(profile) { mutableStateOf(profile.sex) }
+    var birthYear by remember(profile) { mutableStateOf(profile.birthYear.toString()) }
+    var height by remember(profile) { mutableStateOf(profile.heightCm.toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("身体资料") },
+        text = {
+            Column {
+                Text("性别", fontSize = 9.sp, color = InkSoft)
+                Spacer(Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Sex.entries.forEach { option ->
+                        ChoiceOption(
+                            text = option.label,
+                            selected = sex == option,
+                            onClick = { sex = option },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(13.dp))
+                OutlinedTextField(
+                    value = birthYear,
+                    onValueChange = {
+                        birthYear = it.filter(Char::isDigit).take(4)
+                        error = null
+                    },
+                    label = { Text("出生年份") },
+                    placeholder = { Text("填写出生年份") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(9.dp))
+                OutlinedTextField(
+                    value = height,
+                    onValueChange = {
+                        height = it.filterEditorDecimal()
+                        error = null
+                    },
+                    label = { Text("身高（cm）") },
+                    placeholder = { Text("填写身高") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = DangerText, fontSize = 9.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val year = birthYear.toIntOrNull()
+                    val heightValue = height.toDoubleOrNull()
+                    when {
+                        year == null || year !in 1900..LocalDate.now().year - 14 ->
+                            error = "请填写有效的出生年份"
+
+                        heightValue == null || heightValue !in 100.0..250.0 ->
+                            error = "身高应在 100–250 cm 之间"
+
+                        else -> onSave(
+                            profile.copy(
+                                sex = sex,
+                                birthYear = year,
+                                heightCm = heightValue,
+                            ),
+                        )
+                    }
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun GoalEditorDialog(
+    profile: UserProfile,
+    currentWeightKg: Double?,
+    onDismiss: () -> Unit,
+    onSave: (UserProfile) -> Unit,
+) {
+    var targetWeight by remember(profile) { mutableStateOf(profile.targetWeightKg.toString()) }
+    var weeklyLoss by remember(profile) { mutableDoubleStateOf(profile.weeklyLossKg) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("减重目标") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = targetWeight,
+                    onValueChange = {
+                        targetWeight = it.filterEditorDecimal()
+                        error = null
+                    },
+                    label = { Text("目标体重（kg）") },
+                    placeholder = { Text("填写目标体重") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(13.dp))
+                Text("每周减重速度", fontSize = 9.sp, color = InkSoft)
+                Spacer(Modifier.height(7.dp))
+                WeeklyLossStepper(
+                    value = weeklyLoss,
+                    onValueChange = { weeklyLoss = it },
+                )
+                error?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, color = DangerText, fontSize = 9.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val target = targetWeight.toDoubleOrNull()
+                    when {
+                        target == null || target !in 25.0..350.0 ->
+                            error = "目标体重应在 25–350 kg 之间"
+
+                        currentWeightKg != null && target >= currentWeightKg ->
+                            error = "目标体重需要低于当前体重"
+
+                        else -> onSave(
+                            profile.copy(
+                                targetWeightKg = target,
+                                weeklyLossKg = weeklyLoss,
+                            ),
+                        )
+                    }
+                },
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun AboutDialog(
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("关于轻秤") },
+        text = {
+            Column {
+                Text(
+                    "轻秤 ${BuildConfig.VERSION_NAME}",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Ink,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("Android 14+ · 数据默认只保存在本机", fontSize = 9.sp, color = InkSoft)
+                Spacer(Modifier.height(14.dp))
+                Hairline()
+                Spacer(Modifier.height(12.dp))
+                AboutLine("数据存储", "饮食、体重、运动和设置保存在本地数据库。")
+                Spacer(Modifier.height(10.dp))
+                AboutLine("模型密钥", "API Key 使用 Android Keystore 加密后保存。")
+                Spacer(Modifier.height(10.dp))
+                AboutLine("健康数据", "仅在你授权后读取 Health Connect 步数。")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
+    )
+}
+
+@Composable
+private fun AboutLine(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, fontSize = 9.sp, color = InkSoft, modifier = Modifier.width(58.dp))
+        Text(value, fontSize = 9.sp, lineHeight = 15.sp, color = Ink, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ChoiceOption(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .heightIn(min = 38.dp)
+            .background(if (selected) Ink else White, RoundedCornerShape(8.dp))
+            .border(1.dp, if (selected) Ink else Line, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            fontSize = 10.sp,
+            color = if (selected) White else Ink,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun WeeklyLossStepper(
+    value: Double,
+    onValueChange: (Double) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepButton(
+            text = "−",
+            contentDescription = "减少 0.1 kg 每周",
+            enabled = value > 0.1,
+            onClick = {
+                onValueChange((((value - 0.1) * 10).roundToInt() / 10.0).coerceAtLeast(0.1))
+            },
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 42.dp)
+                .background(White, RoundedCornerShape(8.dp))
+                .border(1.dp, Line, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "%.1f kg / 周".format(value),
+                fontFamily = MonoFamily,
+                fontSize = 11.sp,
+                color = Ink,
+            )
+        }
+        StepButton(
+            text = "+",
+            contentDescription = "增加 0.1 kg 每周",
+            enabled = value < 1.0,
+            onClick = {
+                onValueChange((((value + 0.1) * 10).roundToInt() / 10.0).coerceAtMost(1.0))
+            },
+        )
+    }
+}
+
+@Composable
+private fun StepButton(
+    text: String,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(42.dp)
+            .background(if (enabled) White else PaperDeep, CircleShape)
+            .border(1.dp, Line, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 20.sp, color = if (enabled) Ink else InkSoft)
+    }
+}
+
+private fun String.filterEditorDecimal(): String =
+    filterIndexed { index, char ->
+        char.isDigit() || (char == '.' && index > 0 && count { it == '.' } <= 1)
+    }
 
 private fun updateDescription(state: UpdateUiState): String = when (state) {
     UpdateUiState.Idle -> "点击检查 Gitee / GitHub 发布版本"
@@ -499,13 +828,13 @@ private fun SettingsRow(
     subtitle: String,
     trailingText: String? = null,
     trailingIcon: ImageVector? = null,
-    onClick: () -> Unit = {},
+    onClick: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(horizontal = 13.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -535,8 +864,10 @@ private fun SettingsRow(
                 Icon(trailingIcon, contentDescription = null, Modifier.size(14.dp), tint = Ink)
             }
         }
-        Spacer(Modifier.width(4.dp))
-        Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(15.dp), tint = InkSoft)
+        if (onClick != null) {
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(15.dp), tint = InkSoft)
+        }
     }
 }
 

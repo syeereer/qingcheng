@@ -53,6 +53,7 @@ import com.qingcheng.app.ui.theme.QcText
 import com.qingcheng.app.ui.theme.Tomato
 import com.qingcheng.app.ui.theme.White
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun OnboardingScreen(
@@ -62,11 +63,11 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
 ) {
     var step by remember { mutableIntStateOf(0) }
-    var sex by remember { mutableStateOf(Sex.FEMALE) }
-    var birthYear by remember { mutableStateOf("1990") }
-    var height by remember { mutableStateOf("165") }
-    var weight by remember { mutableStateOf("70") }
-    var targetWeight by remember { mutableStateOf("65") }
+    var sex by remember { mutableStateOf<Sex?>(null) }
+    var birthYear by remember { mutableStateOf("") }
+    var height by remember { mutableStateOf("") }
+    var weight by remember { mutableStateOf("") }
+    var targetWeight by remember { mutableStateOf("") }
     var weeklyLoss by remember { mutableDoubleStateOf(0.5) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -167,6 +168,10 @@ fun OnboardingScreen(
                         validationError = null
                         when (step) {
                             0 -> {
+                                if (sex == null) {
+                                    validationError = "请选择性别"
+                                    return@clickable
+                                }
                                 val year = birthYear.toIntOrNull()
                                 if (year == null || year !in 1900..LocalDate.now().year - 14) {
                                     validationError = "请填写有效的出生年份"
@@ -193,9 +198,14 @@ fun OnboardingScreen(
                                 if (currentWeight == null || target == null || target >= currentWeight) {
                                     validationError = "目标体重需要低于当前体重"
                                 } else {
+                                    val selectedSex = sex
+                                    if (selectedSex == null) {
+                                        validationError = "请选择性别"
+                                        return@clickable
+                                    }
                                     onComplete(
                                         UserProfile(
-                                            sex = sex,
+                                            sex = selectedSex,
                                             birthYear = birthYear.toInt(),
                                             heightCm = height.toDouble(),
                                             targetWeightKg = target,
@@ -231,7 +241,7 @@ fun OnboardingScreen(
 
 @Composable
 private fun ProfileBasicsStep(
-    selectedSex: Sex,
+    selectedSex: Sex?,
     onSex: (Sex) -> Unit,
     birthYear: String,
     onBirthYear: (String) -> Unit,
@@ -259,6 +269,7 @@ private fun ProfileBasicsStep(
         value = birthYear,
         onValueChange = onBirthYear,
         label = { Text("出生年份") },
+        placeholder = { Text("例如 1990") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -278,6 +289,7 @@ private fun ProfileBodyStep(
         value = height,
         onValueChange = onHeight,
         label = { Text("身高（cm）") },
+        placeholder = { Text("填写身高") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -287,6 +299,7 @@ private fun ProfileBodyStep(
         value = weight,
         onValueChange = onWeight,
         label = { Text("当前体重（kg）") },
+        placeholder = { Text("填写当前体重") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -306,6 +319,7 @@ private fun ProfileGoalStep(
         value = targetWeight,
         onValueChange = onTargetWeight,
         label = { Text("目标体重（kg）") },
+        placeholder = { Text("填写目标体重") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
@@ -313,21 +327,58 @@ private fun ProfileGoalStep(
     Spacer(Modifier.height(17.dp))
     Text("每周减重速度", fontSize = 11.sp, color = InkSoft)
     Spacer(Modifier.height(9.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(0.25, 0.5, 0.75).forEach { value ->
-            val selected = value == weeklyLoss
-            Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 44.dp)
-                    .background(if (selected) Lime else White, RoundedCornerShape(8.dp))
-                    .border(1.dp, if (selected) Ink else Line, RoundedCornerShape(8.dp))
-                    .clickable { onWeeklyLoss(value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("$value kg / 周", fontSize = 10.sp, color = Ink)
-            }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WeeklyLossStepButton(
+            text = "−",
+            enabled = weeklyLoss > 0.1,
+            onClick = {
+                onWeeklyLoss(
+                    (((weeklyLoss - 0.1) * 10).roundToInt() / 10.0).coerceAtLeast(0.1),
+                )
+            },
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .heightIn(min = 44.dp)
+                .background(White, RoundedCornerShape(8.dp))
+                .border(1.dp, Line, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("%.1f kg / 周".format(weeklyLoss), fontSize = 10.sp, color = Ink)
         }
+        WeeklyLossStepButton(
+            text = "+",
+            enabled = weeklyLoss < 1.0,
+            onClick = {
+                onWeeklyLoss(
+                    (((weeklyLoss + 0.1) * 10).roundToInt() / 10.0).coerceAtMost(1.0),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun WeeklyLossStepButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .width(44.dp)
+            .heightIn(min = 44.dp)
+            .background(if (enabled) White else PaperDeep, CircleShape)
+            .border(1.dp, Line, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = 20.sp, color = if (enabled) Ink else InkSoft)
     }
 }
 
