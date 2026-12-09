@@ -137,7 +137,11 @@ sealed interface UpdateUiState {
     data object UpToDate : UpdateUiState
     data class Available(val manifest: UpdateManifest) : UpdateUiState
     data class Required(val manifest: UpdateManifest) : UpdateUiState
-    data object Downloading : UpdateUiState
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long?,
+    ) : UpdateUiState
+    data object Verifying : UpdateUiState
     data object ReadyToInstall : UpdateUiState
     data object UnknownSourcesRequired : UpdateUiState
     data class Failed(val message: String) : UpdateUiState
@@ -1614,9 +1618,26 @@ class QingChengViewModel(
             is UpdateUiState.Required -> update.manifest
             else -> return
         }
-        _state.update { it.copy(updateState = UpdateUiState.Downloading) }
+        _state.update {
+            it.copy(updateState = UpdateUiState.Downloading(downloadedBytes = 0, totalBytes = null))
+        }
         viewModelScope.launch {
-            val download = updateManager.downloadApk(manifest)
+            val download = updateManager.downloadApk(
+                manifest = manifest,
+                onProgress = { downloadedBytes, totalBytes ->
+                    _state.update {
+                        it.copy(
+                            updateState = UpdateUiState.Downloading(
+                                downloadedBytes = downloadedBytes,
+                                totalBytes = totalBytes,
+                            ),
+                        )
+                    }
+                },
+                onVerifying = {
+                    _state.update { it.copy(updateState = UpdateUiState.Verifying) }
+                },
+            )
             download.onSuccess { file ->
                 pendingUpdateFile = file
                 when (val install = updateManager.launchInstaller(file)) {
@@ -1656,7 +1677,7 @@ class QingChengViewModel(
             return
         }
         pendingUpdateFile = cachedFile
-        _state.update { it.copy(updateState = UpdateUiState.Downloading) }
+        _state.update { it.copy(updateState = UpdateUiState.Verifying) }
         when (val install = updateManager.launchInstaller(cachedFile)) {
             InstallLaunchResult.Started -> {
                 _state.update { it.copy(updateState = UpdateUiState.ReadyToInstall) }

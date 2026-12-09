@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -67,6 +68,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.qingcheng.app.BuildConfig
 import com.qingcheng.app.data.settings.ModelSettings
 import com.qingcheng.app.data.settings.AppTheme
+import com.qingcheng.app.data.update.UpdateManifest
 import com.qingcheng.app.domain.Sex
 import com.qingcheng.app.domain.UserProfile
 import com.qingcheng.app.ui.QingChengUiState
@@ -86,6 +88,7 @@ import com.qingcheng.app.ui.theme.TomatoBorder
 import com.qingcheng.app.ui.theme.TomatoTint
 import com.qingcheng.app.ui.theme.White
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -278,7 +281,10 @@ fun SettingsScreen(
                     updateDescription(state.updateState),
                     trailingText = when (state.updateState) {
                         UpdateUiState.Checking -> "检查中"
-                        UpdateUiState.Downloading -> "下载中"
+                        is UpdateUiState.Downloading -> {
+                            state.updateState.progressPercent()?.let { "$it%" } ?: "下载中"
+                        }
+                        UpdateUiState.Verifying -> "校验中"
                         UpdateUiState.ReadyToInstall -> "已下载"
                         else -> "检查"
                     },
@@ -292,7 +298,8 @@ fun SettingsScreen(
                                 showUpdate = true
                             }
 
-                            UpdateUiState.Downloading -> Unit
+                            is UpdateUiState.Downloading -> showUpdate = true
+                            UpdateUiState.Verifying -> showUpdate = true
                             UpdateUiState.ReadyToInstall -> showUpdate = true
                             UpdateUiState.UnknownSourcesRequired -> onOpenUnknownSources()
                             else -> onCheckUpdate()
@@ -361,7 +368,6 @@ fun SettingsScreen(
             state = state.updateState,
             onDismiss = { showUpdate = false },
             onDownload = {
-                showUpdate = false
                 onDownloadAndInstall()
             },
             onOpenSettings = {
@@ -744,6 +750,21 @@ private fun String.filterEditorDecimal(): String =
         char.isDigit() || (char == '.' && index > 0 && count { it == '.' } <= 1)
     }
 
+private fun UpdateUiState.Downloading.progressFraction(): Float? {
+    val total = totalBytes?.takeIf { it > 0 } ?: return null
+    return (downloadedBytes.toDouble() / total).coerceIn(0.0, 1.0).toFloat()
+}
+
+private fun UpdateUiState.Downloading.progressPercent(): Int? =
+    progressFraction()?.let { (it * 100).roundToInt() }
+
+private fun formatDownloadBytes(bytes: Long): String =
+    if (bytes >= 1024L * 1024L) {
+        String.format(Locale.CHINA, "%.1f MB", bytes / (1024.0 * 1024.0))
+    } else {
+        "${(bytes / 1024.0).roundToInt()} KB"
+    }
+
 private fun updateDescription(state: UpdateUiState): String = when (state) {
     UpdateUiState.Idle -> "点击检查 Gitee / GitHub 发布版本"
     UpdateUiState.Checking -> "正在读取更新清单"
@@ -751,7 +772,18 @@ private fun updateDescription(state: UpdateUiState): String = when (state) {
     UpdateUiState.UpToDate -> "已经是最新版本"
     is UpdateUiState.Available -> "发现新版本 ${state.manifest.versionName}"
     is UpdateUiState.Required -> "需要更新到 ${state.manifest.versionName}"
-    UpdateUiState.Downloading -> "正在下载并校验 APK"
+    is UpdateUiState.Downloading -> {
+        val total = state.totalBytes
+        val percent = state.progressPercent()
+        when {
+            state.downloadedBytes == 0L && total == null -> "正在连接下载源"
+            percent != null && total != null ->
+                "正在下载 $percent% · ${formatDownloadBytes(state.downloadedBytes)} / ${formatDownloadBytes(total)}"
+
+            else -> "已下载 ${formatDownloadBytes(state.downloadedBytes)}"
+        }
+    }
+    UpdateUiState.Verifying -> "下载完成，正在校验安装包"
     UpdateUiState.ReadyToInstall -> "APK 已交给系统安装器"
     UpdateUiState.UnknownSourcesRequired -> "需要允许轻秤安装未知应用"
     is UpdateUiState.Failed -> state.message
@@ -778,51 +810,154 @@ private fun UpdateDialog(
                 when (state) {
                     is UpdateUiState.Available -> "发现新版本 ${manifest?.versionName}"
                     is UpdateUiState.Required -> "需要更新到 ${manifest?.versionName}"
+                    is UpdateUiState.Downloading -> "正在下载更新"
+                    UpdateUiState.Verifying -> "正在校验安装包"
                     UpdateUiState.ReadyToInstall -> "等待系统安装"
                     UpdateUiState.UnknownSourcesRequired -> "需要安装权限"
+                    is UpdateUiState.Failed -> "更新失败"
                     else -> "更新"
                 },
             )
         },
         text = {
-            Text(
-                when (state) {
-                    is UpdateUiState.Available -> manifest?.releaseNotes.orEmpty()
-                    is UpdateUiState.Required -> manifest?.releaseNotes.orEmpty()
-                    UpdateUiState.ReadyToInstall -> "请在弹出的 Android 系统安装界面确认覆盖安装。"
-                    UpdateUiState.UnknownSourcesRequired -> "请允许轻秤安装应用，然后重新点击更新。"
-                    else -> ""
-                },
-                lineHeight = 19.sp,
-            )
+            UpdateDialogContent(state = state, manifest = manifest)
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    when (state) {
-                        UpdateUiState.ReadyToInstall -> onDismiss()
-                        UpdateUiState.UnknownSourcesRequired -> onOpenSettings()
-                        else -> onDownload()
+            when (state) {
+                is UpdateUiState.Downloading, UpdateUiState.Verifying -> Unit
+
+                else -> {
+                    TextButton(
+                        onClick = {
+                            when (state) {
+                                UpdateUiState.ReadyToInstall, is UpdateUiState.Failed -> onDismiss()
+
+                                UpdateUiState.UnknownSourcesRequired -> onOpenSettings()
+                                else -> onDownload()
+                            }
+                        },
+                    ) {
+                        Text(
+                            when (state) {
+                                UpdateUiState.UnknownSourcesRequired -> "去设置"
+                                UpdateUiState.ReadyToInstall -> "知道了"
+                                is UpdateUiState.Failed -> "知道了"
+                                else -> "立即更新"
+                            },
+                        )
                     }
-                },
-            ) {
-                Text(
-                    when (state) {
-                        UpdateUiState.UnknownSourcesRequired -> "去设置"
-                        UpdateUiState.ReadyToInstall -> "知道了"
-                        else -> "立即更新"
-                    },
-                )
+                }
             }
         },
         dismissButton = if (state is UpdateUiState.Required) {
             null
         } else {
             {
-                TextButton(onClick = onDismiss) { Text("稍后") }
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        if (state is UpdateUiState.Downloading || state == UpdateUiState.Verifying) {
+                            "收起"
+                        } else {
+                            "稍后"
+                        },
+                    )
+                }
             }
         },
     )
+}
+
+@Composable
+private fun UpdateDialogContent(
+    state: UpdateUiState,
+    manifest: UpdateManifest?,
+) {
+    when (state) {
+        is UpdateUiState.Available -> Text(manifest?.releaseNotes.orEmpty(), lineHeight = 19.sp)
+        is UpdateUiState.Required -> Text(manifest?.releaseNotes.orEmpty(), lineHeight = 19.sp)
+        is UpdateUiState.Downloading -> {
+            val fraction = state.progressFraction()
+            val percent = state.progressPercent()
+            Column {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("安装包下载", color = InkSoft, fontSize = 12.sp)
+                    Text(
+                        percent?.let { "$it%" } ?: "下载中",
+                        color = Ink,
+                        fontFamily = MonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                if (fraction != null) {
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = LimeDeep,
+                        trackColor = Line,
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                        color = LimeDeep,
+                        trackColor = Line,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (state.totalBytes != null) {
+                        "已下载 ${formatDownloadBytes(state.downloadedBytes)} / " +
+                            formatDownloadBytes(state.totalBytes)
+                    } else {
+                        "已下载 ${formatDownloadBytes(state.downloadedBytes)}"
+                    },
+                    color = Ink,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "下载完成后会校验版本、签名和文件完整性，再交给 Android 系统安装器。",
+                    color = InkSoft,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        }
+
+        UpdateUiState.Verifying -> {
+            Column {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = LimeDeep,
+                    trackColor = Line,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "安装包已下载完成，正在校验版本、签名和文件完整性。",
+                    color = InkSoft,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        }
+
+        UpdateUiState.ReadyToInstall -> Text(
+            "请在弹出的 Android 系统安装界面确认覆盖安装。",
+            lineHeight = 19.sp,
+        )
+
+        UpdateUiState.UnknownSourcesRequired -> Text(
+            "请允许轻秤安装应用，然后重新点击更新。",
+            lineHeight = 19.sp,
+        )
+
+        is UpdateUiState.Failed -> Text(state.message, lineHeight = 19.sp)
+        else -> Unit
+    }
 }
 
 @Composable

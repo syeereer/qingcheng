@@ -84,7 +84,11 @@ class UpdateManager(
         UpdateCheckResult.Failed(lastError)
     }
 
-    suspend fun downloadApk(manifest: UpdateManifest): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun downloadApk(
+        manifest: UpdateManifest,
+        onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit = { _, _ -> },
+        onVerifying: () -> Unit = {},
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             require(manifest.published) { "当前没有已发布版本" }
             require(manifest.apkUrls.isNotEmpty()) { "更新清单没有 APK 地址" }
@@ -98,23 +102,47 @@ class UpdateManager(
                 sha256(target).equals(expectedHash, ignoreCase = true) &&
                 runCatching { verifyPackage(target, manifest) }.isSuccess
             ) {
+                onProgress(target.length(), target.length())
+                onVerifying()
                 return@withContext Result.success(target)
             }
 
             for (url in manifest.apkUrls) {
                 if (!url.startsWith("https://")) continue
                 try {
+                    onProgress(0, null)
                     val request = Request.Builder().url(url).get().build()
                     client.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) error("HTTP ${response.code}")
                         val body = response.body ?: error("响应为空")
-                        val total = body.contentLength()
-                        if (total > MAX_APK_BYTES) error("APK 文件过大")
+                        val total = body.contentLength().takeIf { it > 0 }
+                        if (total != null && total > MAX_APK_BYTES) error("APK 文件过大")
                         body.byteStream().use { input ->
-                            target.outputStream().use { output -> input.copyTo(output) }
+                            target.outputStream().use { output ->
+                                val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                                var downloaded = 0L
+                                var lastReported = -1L
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    output.write(buffer, 0, count)
+                                    downloaded += count
+                                    if (downloaded > MAX_APK_BYTES) error("APK 文件过大")
+                                    if (
+                                        lastReported < 0 ||
+                                        downloaded - lastReported >= PROGRESS_REPORT_BYTES ||
+                                        downloaded == total
+                                    ) {
+                                        onProgress(downloaded, total)
+                                        lastReported = downloaded
+                                    }
+                                }
+                                onProgress(downloaded, total)
+                            }
                         }
                     }
                     require(target.length() <= MAX_APK_BYTES) { "APK 文件过大" }
+                    onVerifying()
                     require(sha256(target).equals(expectedHash, ignoreCase = true)) {
                         "APK SHA-256 校验失败"
                     }
@@ -237,6 +265,8 @@ class UpdateManager(
     private companion object {
         const val DAY_MILLIS = 24L * 60L * 60L * 1000L
         const val MAX_APK_BYTES = 300L * 1024L * 1024L
+        const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
+        const val PROGRESS_REPORT_BYTES = 256L * 1024L
         val MANIFEST_URLS = listOf(
             "https://gitee.com/dadikaihua/qingcheng-releases/raw/main/latest.json",
             "https://raw.githubusercontent.com/syeereer/qingcheng-releases/main/latest.json",
