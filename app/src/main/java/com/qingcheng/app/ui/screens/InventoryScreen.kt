@@ -186,12 +186,7 @@ private fun FridgeShelf(
                                 Modifier.size(72.dp).background(visual.background, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Image(
-                                    painter = painterResource(visual.drawableRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(62.dp),
-                                    contentScale = ContentScale.Fit,
-                                )
+                                IngredientImage(visual)
                             }
                             Text(
                                 item.name,
@@ -277,43 +272,165 @@ fun InventoryEditorDialog(
     )
 }
 
-private fun categoryFor(name: String): Int = when {
-    Regex("蛋|奶|奶酪|芝士|黄油|豆腐|酸奶|egg|milk|cheese|yogurt", RegexOption.IGNORE_CASE).containsMatchIn(name) -> 0
-    Regex("鸡|牛|猪|羊|鱼|虾|肉|培根|香肠|火腿|chicken|beef|pork|fish|shrimp|meat", RegexOption.IGNORE_CASE).containsMatchIn(name) -> 2
-    Regex("米|饭|面|面包|罐头|蜂蜜|土豆|玉米|rice|noodle|bread|potato|corn", RegexOption.IGNORE_CASE).containsMatchIn(name) -> 3
-    else -> 1
-}
-
 private data class FoodVisual(
-    val drawableRes: Int,
+    val iconName: String,
     val background: Color,
 )
 
-private fun foodVisual(name: String): FoodVisual = when {
-    Regex("蛋|egg", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_egg, Color(0xFFFFF0C7))
-    Regex("鸡|牛|猪|羊|肉|培根|香肠|火腿|chicken|beef|pork|meat", RegexOption.IGNORE_CASE).containsMatchIn(name) ->
-        FoodVisual(R.drawable.food_poultry, Tomato.copy(alpha = 0.12f))
-    Regex("鱼|fish", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_fish, Sky.copy(alpha = 0.12f))
-    Regex("虾|shrimp", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_shrimp, Sky.copy(alpha = 0.12f))
-    Regex("米|饭|rice", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_rice, Color(0xFFF7E8D0))
-    Regex("面|noodle", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_noodles, Color(0xFFFFE8D2))
-    Regex("面包|bread", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_bread, Color(0xFFF7E5CE))
-    Regex("牛奶|酸奶|milk|yogurt", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_milk, Sky.copy(alpha = 0.12f))
-    Regex("西兰花|broccoli", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_broccoli, Color(0xFFE8F3D2))
-    Regex("番茄|tomato", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_tomato, Tomato.copy(alpha = 0.12f))
-    Regex("胡萝卜|carrot", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_carrot, Color(0xFFFFE7CF))
-    Regex("玉米|corn", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_corn, Color(0xFFFFF2C9))
-    Regex("蘑菇|mushroom", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_mushroom, Color(0xFFF3E4D4))
-    Regex("菜|西兰花|菠菜|生菜|黄瓜|胡萝卜|玉米|蘑菇|broccoli|lettuce|vegetable", RegexOption.IGNORE_CASE).containsMatchIn(name) ->
-        FoodVisual(R.drawable.food_leafy_green, Color(0xFFE8F3D2))
-    Regex("苹果|香蕉|葡萄|西瓜|番茄|水果|apple|banana|grape|watermelon|tomato|fruit", RegexOption.IGNORE_CASE).containsMatchIn(name) ->
-        when {
-            Regex("苹果|apple", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_apple, Tomato.copy(alpha = 0.12f))
-            Regex("香蕉|banana", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_banana, Color(0xFFFFF2C9))
-            Regex("葡萄|grape", RegexOption.IGNORE_CASE).containsMatchIn(name) -> FoodVisual(R.drawable.food_grapes, Color(0xFFEDE3F4))
-            else -> FoodVisual(R.drawable.food_watermelon, Color(0xFFE8F3D2))
-        }
-    else -> FoodVisual(R.drawable.food_canned, PaperDeep)
+private val ingredientIconRules = listOf(
+    """蛋糕|纸杯蛋糕|cake|cupcake""".toRegex(RegexOption.IGNORE_CASE) to "cupcake",
+    """奶茶|珍珠奶茶|bubble tea""".toRegex(RegexOption.IGNORE_CASE) to "bubble-tea",
+    """饮料盒|果汁盒|beverage box""".toRegex(RegexOption.IGNORE_CASE) to "beverage-box",
+    """啤酒|beer""".toRegex(RegexOption.IGNORE_CASE) to "beer-mug",
+    """红酒|葡萄酒|wine""".toRegex(RegexOption.IGNORE_CASE) to "wine-glass",
+    """茶壶|茶叶|teapot|tea leaf""".toRegex(RegexOption.IGNORE_CASE) to "teapot",
+    """鸡蛋|鸭蛋|鹅蛋|鹌鹑蛋|蛋黄|蛋白|egg""".toRegex(RegexOption.IGNORE_CASE) to "egg",
+    """牛奶|酸奶|鲜奶|milk|yogurt""".toRegex(RegexOption.IGNORE_CASE) to "glass-of-milk",
+    """牛油果|avocado""".toRegex(RegexOption.IGNORE_CASE) to "avocado",
+    """奶油|黄油|牛油|butter""".toRegex(RegexOption.IGNORE_CASE) to "butter",
+    """鸡毛菜|鱼腥草|牛心菜""".toRegex() to "leafy-green",
+    """羊肚菌|鸡枞菌|鸡腿菇|牛肝菌|鸡油菌|猪肚菇|茶树菇""".toRegex() to "brown-mushroom",
+    """火锅|麻辣烫|砂锅|炖菜|一锅|hot pot|pot of food""".toRegex(RegexOption.IGNORE_CASE) to "pot-of-food",
+    """外卖|takeout""".toRegex(RegexOption.IGNORE_CASE) to "takeout-box",
+    """汤面|牛肉面|拉面|泡面|方便面|米线|米粉|noodle soup""".toRegex(RegexOption.IGNORE_CASE) to "steaming-bowl",
+    """炒菜|小炒|铁板|shallow pan""".toRegex(RegexOption.IGNORE_CASE) to "shallow-pan-of-food",
+    """馅饼|手抓饼|煎饼|肉夹馍|stuffed flatbread""".toRegex(RegexOption.IGNORE_CASE) to "stuffed-flatbread",
+    """咖喱|curry""".toRegex(RegexOption.IGNORE_CASE) to "curry-rice",
+    """汉堡|hamburger|burger""".toRegex(RegexOption.IGNORE_CASE) to "hamburger",
+    """鸡腿|鸡翅|鸡胸|鸡肉|鸡爪|整鸡|chicken|poultry""".toRegex(RegexOption.IGNORE_CASE) to "poultry-leg",
+    """培根|bacon""".toRegex(RegexOption.IGNORE_CASE) to "bacon",
+    """香肠|火腿|午餐肉|腊肠|hot dog|sausage""".toRegex(RegexOption.IGNORE_CASE) to "hot-dog",
+    """龙虾|lobster""".toRegex(RegexOption.IGNORE_CASE) to "lobster",
+    """炸虾|天妇罗虾|fried shrimp""".toRegex(RegexOption.IGNORE_CASE) to "fried-shrimp",
+    """虾仁|虾|shrimp""".toRegex(RegexOption.IGNORE_CASE) to "shrimp",
+    """鱼豆腐|鱼丸|鱼饼|鱼糕|fish cake""".toRegex(RegexOption.IGNORE_CASE) to "fish-cake-with-swirl",
+    """鱿鱼|章鱼|墨鱼|squid|octopus""".toRegex(RegexOption.IGNORE_CASE) to "squid",
+    """螃蟹|蟹|crab""".toRegex(RegexOption.IGNORE_CASE) to "crab",
+    """生蚝|牡蛎|蚝|oyster""".toRegex(RegexOption.IGNORE_CASE) to "oyster",
+    """河豚|blowfish""".toRegex(RegexOption.IGNORE_CASE) to "blowfish",
+    """三文鱼|鳕鱼|带鱼|鱼|fish""".toRegex(RegexOption.IGNORE_CASE) to "fish",
+    """排骨|羊排|牛排|大骨|meat on bone""".toRegex(RegexOption.IGNORE_CASE) to "meat-on-bone",
+    """鸡|牛|猪|羊|排骨|里脊|肉馅|肉|chicken|beef|pork|meat""".toRegex(RegexOption.IGNORE_CASE) to "cut-of-meat",
+    """饺子|馄饨|云吞|汤圆|dumpling""".toRegex(RegexOption.IGNORE_CASE) to "dumpling",
+    """包子|馒头|花卷|flatbread""".toRegex(RegexOption.IGNORE_CASE) to "flatbread",
+    """寿司|sushi""".toRegex(RegexOption.IGNORE_CASE) to "sushi",
+    """便当|盖饭|bento""".toRegex(RegexOption.IGNORE_CASE) to "bento-box",
+    """粥|汤|羹|bowl with spoon""".toRegex(RegexOption.IGNORE_CASE) to "bowl-with-spoon",
+    """豆腐|豆干|豆皮|腐竹|黄豆|黑豆|红豆|绿豆|鹰嘴豆|豆类|beans|tofu""".toRegex(RegexOption.IGNORE_CASE) to "beans",
+    """豆浆|豆奶|果汁|饮料|奶昔|cup with straw|soy milk""".toRegex(RegexOption.IGNORE_CASE) to "cup-with-straw",
+    """咖啡|coffee|hot beverage""".toRegex(RegexOption.IGNORE_CASE) to "hot-beverage",
+    """茶|teacup""".toRegex(RegexOption.IGNORE_CASE) to "teacup-without-handle",
+    """奶酪|芝士|cheese""".toRegex(RegexOption.IGNORE_CASE) to "cheese-wedge",
+    """蜂蜜|honey""".toRegex(RegexOption.IGNORE_CASE) to "honey-pot",
+    """食用油|橄榄油|花生油|菜籽油|玉米油|cooking oil""".toRegex(RegexOption.IGNORE_CASE) to "cooking",
+    """盐|酱油|生抽|老抽|醋|胡椒|调料|香料|salt|soy sauce|vinegar""".toRegex(RegexOption.IGNORE_CASE) to "salt",
+    """果酱|花生酱|沙拉酱|豆瓣酱|辣椒酱|酱料|jam|sauce""".toRegex(RegexOption.IGNORE_CASE) to "jar",
+    """辣椒|chili|hot pepper""".toRegex(RegexOption.IGNORE_CASE) to "hot-pepper",
+    """青椒|彩椒|甜椒|柿子椒|bell pepper""".toRegex(RegexOption.IGNORE_CASE) to "bell-pepper",
+    """西兰花|菜花|broccoli""".toRegex(RegexOption.IGNORE_CASE) to "broccoli",
+    """番茄|西红柿|tomato""".toRegex(RegexOption.IGNORE_CASE) to "tomato",
+    """胡萝卜|白萝卜|萝卜|carrot|radish""".toRegex(RegexOption.IGNORE_CASE) to "carrot",
+    """黄瓜|cucumber""".toRegex(RegexOption.IGNORE_CASE) to "cucumber",
+    """洋葱|onion""".toRegex(RegexOption.IGNORE_CASE) to "onion",
+    """蒜|葱|姜|garlic|ginger""".toRegex(RegexOption.IGNORE_CASE) to "garlic",
+    """茄子|eggplant""".toRegex(RegexOption.IGNORE_CASE) to "eggplant",
+    """豌豆|荷兰豆|四季豆|豆角|pea|bean pod""".toRegex(RegexOption.IGNORE_CASE) to "pea-pod",
+    """玉米|corn""".toRegex(RegexOption.IGNORE_CASE) to "ear-of-corn",
+    """蘑菇|香菇|金针菇|口蘑|木耳|mushroom""".toRegex(RegexOption.IGNORE_CASE) to "brown-mushroom",
+    """烤红薯|烤地瓜|roasted sweet potato""".toRegex(RegexOption.IGNORE_CASE) to "roasted-sweet-potato",
+    """土豆|马铃薯|红薯|紫薯|山药|芋头|potato""".toRegex(RegexOption.IGNORE_CASE) to "potato",
+    """柠檬|lemon""".toRegex(RegexOption.IGNORE_CASE) to "lemon",
+    """葡萄|grape""".toRegex(RegexOption.IGNORE_CASE) to "grapes",
+    """西瓜|watermelon""".toRegex(RegexOption.IGNORE_CASE) to "watermelon",
+    """香瓜|哈密瓜|甜瓜|冬瓜|melon""".toRegex(RegexOption.IGNORE_CASE) to "melon",
+    """板栗|栗子|chestnut""".toRegex(RegexOption.IGNORE_CASE) to "chestnut",
+    """核桃|花生|腰果|杏仁|开心果|坚果|芝麻|peanut|nut""".toRegex(RegexOption.IGNORE_CASE) to "peanuts",
+    """樱桃|cherry|cherries""".toRegex(RegexOption.IGNORE_CASE) to "cherries",
+    """草莓|strawberry""".toRegex(RegexOption.IGNORE_CASE) to "strawberry",
+    """蓝莓|blueberr""".toRegex(RegexOption.IGNORE_CASE) to "blueberries",
+    """桃|peach""".toRegex(RegexOption.IGNORE_CASE) to "peach",
+    """青苹果|green apple""".toRegex(RegexOption.IGNORE_CASE) to "green-apple",
+    """苹果|apple""".toRegex(RegexOption.IGNORE_CASE) to "red-apple",
+    """香蕉|banana""".toRegex(RegexOption.IGNORE_CASE) to "banana",
+    """橙|橘|柑|柚|orange|tangerine""".toRegex(RegexOption.IGNORE_CASE) to "tangerine",
+    """菠萝|pineapple""".toRegex(RegexOption.IGNORE_CASE) to "pineapple",
+    """芒果|mango""".toRegex(RegexOption.IGNORE_CASE) to "mango",
+    """猕猴桃|奇异果|kiwi""".toRegex(RegexOption.IGNORE_CASE) to "kiwi-fruit",
+    """梨|pear""".toRegex(RegexOption.IGNORE_CASE) to "pear",
+    """椰子|椰奶|coconut""".toRegex(RegexOption.IGNORE_CASE) to "coconut",
+    """生菜|青菜|菠菜|油菜|空心菜|茼蒿|芥蓝|韭菜|芹菜|白菜|卷心菜|包菜|紫甘蓝|海带|紫菜|裙带菜|菜|lettuce|spinach|vegetable""".toRegex(RegexOption.IGNORE_CASE) to "leafy-green",
+    """法棍|baguette""".toRegex(RegexOption.IGNORE_CASE) to "baguette-bread",
+    """面包|吐司|bread|toast""".toRegex(RegexOption.IGNORE_CASE) to "bread",
+    """燕麦|麦片|谷物|oat|cereal""".toRegex(RegexOption.IGNORE_CASE) to "bowl-with-spoon",
+    """饭团|rice ball""".toRegex(RegexOption.IGNORE_CASE) to "rice-ball",
+    """锅巴|米饼|米糕|米花|rice cracker""".toRegex(RegexOption.IGNORE_CASE) to "rice-cracker",
+    """大米|生米|糙米|糯米|黑米|小米|藜麦|raw rice|sheaf""".toRegex(RegexOption.IGNORE_CASE) to "sheaf-of-rice",
+    """面条|挂面|意面|乌冬|粉丝|粉|noodle|pasta""".toRegex(RegexOption.IGNORE_CASE) to "spaghetti",
+    """饭|米|rice""".toRegex(RegexOption.IGNORE_CASE) to "cooked-rice",
+    """罐头|canned""".toRegex(RegexOption.IGNORE_CASE) to "canned-food",
+    """饼干|cookie|biscuit""".toRegex(RegexOption.IGNORE_CASE) to "cookie",
+    """薯片|零食|popcorn|snack""".toRegex(RegexOption.IGNORE_CASE) to "popcorn",
+    """巧克力|chocolate""".toRegex(RegexOption.IGNORE_CASE) to "chocolate-bar",
+    """糖果|糖|candy""".toRegex(RegexOption.IGNORE_CASE) to "candy",
+    """甜筒|雪糕|soft ice cream""".toRegex(RegexOption.IGNORE_CASE) to "soft-ice-cream",
+    """冰淇淋|ice cream""".toRegex(RegexOption.IGNORE_CASE) to "ice-cream",
+    """华夫饼|waffle""".toRegex(RegexOption.IGNORE_CASE) to "waffle",
+)
+
+private val topShelfIcons = setOf(
+    "egg", "glass-of-milk", "butter", "cheese-wedge", "beans", "cup-with-straw",
+    "hot-beverage", "teacup-without-handle", "bubble-tea", "beverage-box",
+    "beer-mug", "wine-glass", "teapot", "honey-pot", "jar", "salt",
+)
+
+private val proteinShelfIcons = setOf(
+    "poultry-leg", "bacon", "hot-dog", "lobster", "fried-shrimp", "shrimp",
+    "fish-cake-with-swirl", "squid", "crab", "oyster", "blowfish", "fish",
+    "meat-on-bone", "cut-of-meat", "egg",
+)
+
+private val drawerShelfIcons = setOf(
+    "pot-of-food", "takeout-box", "steaming-bowl", "shallow-pan-of-food",
+    "stuffed-flatbread", "curry-rice", "hamburger", "dumpling", "flatbread",
+    "sushi", "bento-box", "bowl-with-spoon", "cooking", "baguette-bread",
+    "bread", "rice-ball", "rice-cracker", "sheaf-of-rice", "spaghetti",
+    "cooked-rice", "canned-food", "cookie", "popcorn", "chocolate-bar",
+    "candy", "soft-ice-cream", "ice-cream", "waffle", "cupcake", "potato",
+    "roasted-sweet-potato", "ear-of-corn", "chestnut", "peanuts",
+)
+
+private fun ingredientIconName(name: String): String =
+    ingredientIconRules.firstOrNull { (pattern, _) -> pattern.containsMatchIn(name) }
+        ?.second
+        ?: "basket"
+
+private fun categoryFor(name: String): Int = when (ingredientIconName(name)) {
+    in topShelfIcons -> 0
+    in proteinShelfIcons -> 2
+    in drawerShelfIcons -> 3
+    else -> 1
+}
+
+private fun foodVisual(name: String): FoodVisual {
+    val iconName = ingredientIconName(name)
+    val background = when (iconName) {
+        in proteinShelfIcons -> Tomato.copy(alpha = 0.12f)
+        in topShelfIcons -> Sky.copy(alpha = 0.12f)
+        in drawerShelfIcons -> Color(0xFFF6EAD7)
+        else -> Color(0xFFE8F3D2)
+    }
+    return FoodVisual(iconName = iconName, background = background)
+}
+
+@Composable
+private fun IngredientImage(visual: FoodVisual) {
+    val resourceId = foodIconResources[visual.iconName] ?: R.drawable.food_basket
+    Image(
+        painter = painterResource(resourceId),
+        contentDescription = null,
+        modifier = Modifier.size(62.dp),
+        contentScale = ContentScale.Fit,
+    )
 }
 
 private fun formatAmount(value: Double): String =

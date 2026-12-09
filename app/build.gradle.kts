@@ -20,52 +20,171 @@ val keystoreProperties = Properties().apply {
 }
 
 val foodIconDir = layout.buildDirectory.dir("generated/foodIcons").get().asFile
-val foodIconUrls = mapOf(
-    "food_egg.png" to "Egg/3D/egg_3d.png",
-    "food_poultry.png" to "Poultry leg/3D/poultry_leg_3d.png",
-    "food_meat.png" to "Cut of meat/3D/cut_of_meat_3d.png",
-    "food_fish.png" to "Fish/3D/fish_3d.png",
-    "food_shrimp.png" to "Shrimp/3D/shrimp_3d.png",
-    "food_broccoli.png" to "Broccoli/3D/broccoli_3d.png",
-    "food_leafy_green.png" to "Leafy green/3D/leafy_green_3d.png",
-    "food_tomato.png" to "Tomato/3D/tomato_3d.png",
-    "food_rice.png" to "Cooked rice/3D/cooked_rice_3d.png",
-    "food_noodles.png" to "Spaghetti/3D/spaghetti_3d.png",
-    "food_bread.png" to "Bread/3D/bread_3d.png",
-    "food_milk.png" to "Glass of milk/3D/glass_of_milk_3d.png",
-    "food_apple.png" to "Red apple/3D/red_apple_3d.png",
-    "food_banana.png" to "Banana/3D/banana_3d.png",
-    "food_grapes.png" to "Grapes/3D/grapes_3d.png",
-    "food_watermelon.png" to "Watermelon/3D/watermelon_3d.png",
-    "food_carrot.png" to "Carrot/3D/carrot_3d.png",
-    "food_corn.png" to "Ear of corn/3D/ear_of_corn_3d.png",
-    "food_mushroom.png" to "Brown mushroom/3D/brown_mushroom_3d.png",
-    "food_canned.png" to "Canned food/3D/canned_food_3d.png",
+val foodIconSourceDir = layout.buildDirectory.dir("generated/foodIconResources").get().asFile
+val foodIconNames = listOf(
+    "basket",
+    "cupcake",
+    "bubble-tea",
+    "beverage-box",
+    "beer-mug",
+    "wine-glass",
+    "teapot",
+    "egg",
+    "glass-of-milk",
+    "avocado",
+    "butter",
+    "leafy-green",
+    "brown-mushroom",
+    "pot-of-food",
+    "takeout-box",
+    "steaming-bowl",
+    "shallow-pan-of-food",
+    "stuffed-flatbread",
+    "curry-rice",
+    "hamburger",
+    "poultry-leg",
+    "bacon",
+    "hot-dog",
+    "lobster",
+    "fried-shrimp",
+    "shrimp",
+    "fish-cake-with-swirl",
+    "squid",
+    "crab",
+    "oyster",
+    "blowfish",
+    "fish",
+    "meat-on-bone",
+    "cut-of-meat",
+    "dumpling",
+    "flatbread",
+    "sushi",
+    "bento-box",
+    "bowl-with-spoon",
+    "beans",
+    "cup-with-straw",
+    "hot-beverage",
+    "teacup-without-handle",
+    "cheese-wedge",
+    "honey-pot",
+    "cooking",
+    "salt",
+    "jar",
+    "hot-pepper",
+    "bell-pepper",
+    "broccoli",
+    "tomato",
+    "carrot",
+    "cucumber",
+    "onion",
+    "garlic",
+    "eggplant",
+    "pea-pod",
+    "ear-of-corn",
+    "roasted-sweet-potato",
+    "potato",
+    "lemon",
+    "grapes",
+    "watermelon",
+    "melon",
+    "chestnut",
+    "peanuts",
+    "cherries",
+    "strawberry",
+    "blueberries",
+    "peach",
+    "green-apple",
+    "red-apple",
+    "banana",
+    "tangerine",
+    "pineapple",
+    "mango",
+    "kiwi-fruit",
+    "pear",
+    "coconut",
+    "baguette-bread",
+    "bread",
+    "rice-ball",
+    "rice-cracker",
+    "sheaf-of-rice",
+    "spaghetti",
+    "cooked-rice",
+    "canned-food",
+    "cookie",
+    "popcorn",
+    "chocolate-bar",
+    "candy",
+    "soft-ice-cream",
+    "ice-cream",
+    "waffle",
 )
+
+fun foodIconFolder(iconName: String): String =
+    iconName.split("-").mapIndexed { index, part ->
+        if (index == 0) part.replaceFirstChar { it.uppercase() } else part
+    }.joinToString(" ")
+
+val foodIconUrls = foodIconNames.associate { iconName ->
+    val fileStem = iconName.replace('-', '_')
+    "food_$fileStem.png" to "${foodIconFolder(iconName)}/3D/${fileStem}_3d.png"
+}
 
 val downloadFoodIcons by tasks.registering {
     outputs.dir(foodIconDir)
+    outputs.dir(foodIconSourceDir)
     doLast {
         val targetDir = foodIconDir.resolve("drawable-nodpi")
         targetDir.mkdirs()
+        val expectedFiles = foodIconUrls.keys
+        targetDir.listFiles()
+            ?.filter { it.isFile && it.name !in expectedFiles }
+            ?.forEach { it.delete() }
         val proxy = System.getenv("FOOD_ICON_PROXY")
             ?.takeIf(String::isNotBlank)
             ?.let { URI.create(it) }
             ?.let { Proxy(Proxy.Type.HTTP, InetSocketAddress(it.host, it.port)) }
-        foodIconUrls.forEach { (fileName, assetPath) ->
+        foodIconUrls.entries.parallelStream().forEach { (fileName, assetPath) ->
             val target = targetDir.resolve(fileName)
             if (!target.exists() || target.length() == 0L) {
-                val url = URI.create(
-                    "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/${assetPath.replace(" ", "%20")}",
-                ).toURL()
-                val connection = if (proxy == null) url.openConnection() else url.openConnection(proxy)
-                connection.connectTimeout = 30_000
-                connection.readTimeout = 60_000
-                connection.getInputStream().use { input ->
-                    target.outputStream().use(input::copyTo)
+                var downloaded = false
+                var attempt = 0
+                var lastFailure: Throwable? = null
+                while (!downloaded && attempt < 3) {
+                    attempt += 1
+                    downloaded = runCatching {
+                        val url = URI.create(
+                            "https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/${assetPath.replace(" ", "%20")}",
+                        ).toURL()
+                        val connection = if (proxy == null) url.openConnection() else url.openConnection(proxy)
+                        connection.connectTimeout = 30_000
+                        connection.readTimeout = 60_000
+                        connection.getInputStream().use { input ->
+                            target.outputStream().use(input::copyTo)
+                        }
+                    }.onFailure {
+                        lastFailure = it
+                        target.delete()
+                    }.isSuccess
                 }
+                if (!downloaded) error("无法下载食材图标 $fileName：${lastFailure?.message}")
             }
         }
+        val sourcePackageDir = foodIconSourceDir.resolve("com/qingcheng/app/ui/screens")
+        sourcePackageDir.mkdirs()
+        sourcePackageDir.resolve("FoodIconResources.kt").writeText(
+            buildString {
+                appendLine("package com.qingcheng.app.ui.screens")
+                appendLine()
+                appendLine("import com.qingcheng.app.R")
+                appendLine()
+                appendLine("internal val foodIconResources = mapOf(")
+                foodIconNames.forEach { iconName ->
+                    val resourceName = "food_${iconName.replace('-', '_')}"
+                    appendLine("    \"$iconName\" to R.drawable.$resourceName,")
+                }
+                appendLine(")")
+            },
+        )
     }
 }
 
@@ -126,6 +245,7 @@ android {
 
     sourceSets {
         getByName("main").res.srcDir(foodIconDir)
+        getByName("main").java.srcDir(foodIconSourceDir)
     }
 
     packaging {

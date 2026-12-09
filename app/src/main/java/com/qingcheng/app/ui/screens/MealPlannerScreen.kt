@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +26,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qingcheng.app.data.settings.AppTheme
+import com.qingcheng.app.domain.InventoryItem
 import com.qingcheng.app.domain.MealPlanOption
 import com.qingcheng.app.domain.MealType
 import com.qingcheng.app.ui.MealPlannerState
@@ -61,10 +63,11 @@ import com.qingcheng.app.ui.theme.White
 @Composable
 fun MealPlannerScreen(
     state: MealPlannerState,
+    inventory: List<InventoryItem>,
     remainingCalories: Int,
     targetCalories: Int,
     onBack: () -> Unit,
-    onInventoryTextChange: (String) -> Unit,
+    onOpenInventory: () -> Unit,
     onPreferenceTextChange: (String) -> Unit,
     onInventoryOnlyChange: (Boolean) -> Unit,
     onMealTypeChange: (MealType) -> Unit,
@@ -106,24 +109,34 @@ fun MealPlannerScreen(
                 Text("按食材配一餐", style = QcText.ScreenTitle, color = ink)
                 Text("先定条件，再看 AI 给出的多套成品菜", fontSize = 9.sp, color = InkSoft)
             }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .background(PaperDeep, CircleShape)
+                    .clickable(onClick = onOpenInventory),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Backpack, contentDescription = "查看和编辑食材库存", tint = ink)
+            }
         }
 
         Column(Modifier.padding(horizontal = 20.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 PlannerMetric("今日剩余", remainingCalories.toString(), Modifier.weight(1f))
                 PlannerMetric("建议摄入", targetCalories.toString(), Modifier.weight(1f))
-                PlannerMetric("当前库存", state.inventoryText.split("、").count { it.isNotBlank() }.toString(), Modifier.weight(1f))
+                PlannerMetric("当前库存", inventory.size.toString(), Modifier.weight(1f))
             }
             Spacer(Modifier.height(14.dp))
 
             if (state.options.isEmpty()) {
-                OutlinedTextField(
-                    value = state.inventoryText,
-                    onValueChange = onInventoryTextChange,
-                    label = { Text("现有食材和大概数量") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("现有食材", fontSize = 9.sp, color = InkSoft)
+                    Spacer(Modifier.weight(1f))
+                    Text("已自动读取", fontSize = 8.sp, color = InkSoft)
+                }
+                Spacer(Modifier.height(7.dp))
+                PlannerInventoryStrip(inventory = inventory, onOpenInventory = onOpenInventory)
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = state.preferenceText,
@@ -166,7 +179,9 @@ fun MealPlannerScreen(
                         .fillMaxWidth()
                         .heightIn(min = 44.dp)
                         .background(ink, RoundedCornerShape(8.dp))
-                        .clickable(enabled = !state.loading, onClick = onGenerate),
+                        .clickable(enabled = !state.loading) {
+                            if (inventory.isEmpty()) onOpenInventory() else onGenerate()
+                        },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -300,6 +315,54 @@ fun MealPlannerScreen(
                         Text("记录这套", fontSize = 10.sp, color = White)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlannerInventoryStrip(
+    inventory: List<InventoryItem>,
+    onOpenInventory: () -> Unit,
+) {
+    if (inventory.isEmpty()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(PaperDeep, RoundedCornerShape(8.dp))
+                .border(1.dp, Line, RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenInventory)
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("库存里还没有食材，先添加食材", fontSize = 9.sp, color = InkSoft)
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Filled.Backpack, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
+        }
+        return
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        inventory.forEach { item ->
+            Row(
+                Modifier
+                    .background(White, RoundedCornerShape(999.dp))
+                    .border(1.dp, Line, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(item.name, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "${formatPlannerAmount(item.amount)}${item.unit}",
+                    fontSize = 8.sp,
+                    color = InkSoft,
+                )
             }
         }
     }
@@ -440,6 +503,9 @@ private fun MealTypeSwitch(selected: MealType, onSelect: (MealType) -> Unit) {
         }
     }
 }
+
+private fun formatPlannerAmount(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
 
 @Composable
 private fun PlannerCheckbox(

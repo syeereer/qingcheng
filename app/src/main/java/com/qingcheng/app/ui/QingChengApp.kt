@@ -259,29 +259,32 @@ fun QingChengApp(viewModel: QingChengViewModel) {
             onDismiss = viewModel::dismissInventoryEditor,
         )
     }
-    state.mealPlanner?.let { planner ->
-        Dialog(
-            onDismissRequest = viewModel::dismissMealPlanner,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Surface(Modifier.fillMaxSize(), color = Paper) {
-                MealPlannerScreen(
-                    state = planner,
-                    remainingCalories = state.today?.remainingCalories ?: 0,
-                    targetCalories = state.today?.targetCalories ?: 0,
-                    onBack = viewModel::dismissMealPlanner,
-                    onInventoryTextChange = viewModel::updateMealPlannerInventoryText,
-                    onPreferenceTextChange = viewModel::updateMealPlannerPreferenceText,
-                    onInventoryOnlyChange = viewModel::setMealPlannerInventoryOnly,
-                    onMealTypeChange = viewModel::setMealPlannerType,
-                    onGenerate = viewModel::generateMealPlan,
-                    onSelectOption = viewModel::selectMealPlanOption,
-                    onRefinementChange = viewModel::updateMealPlannerRefinement,
-                    onRefine = viewModel::refineMealPlan,
-                    onRecordChange = viewModel::setMealPlannerRecordMeal,
-                    onDeductInventoryChange = viewModel::setMealPlannerDeductInventory,
-                    onConfirm = viewModel::confirmMealPlan,
-                )
+    if (!showInventory) {
+        state.mealPlanner?.let { planner ->
+            Dialog(
+                onDismissRequest = viewModel::dismissMealPlanner,
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(Modifier.fillMaxSize(), color = Paper) {
+                    MealPlannerScreen(
+                        state = planner,
+                        inventory = state.inventory,
+                        remainingCalories = state.today?.remainingCalories ?: 0,
+                        targetCalories = state.today?.targetCalories ?: 0,
+                        onBack = viewModel::dismissMealPlanner,
+                        onOpenInventory = { showInventory = true },
+                        onPreferenceTextChange = viewModel::updateMealPlannerPreferenceText,
+                        onInventoryOnlyChange = viewModel::setMealPlannerInventoryOnly,
+                        onMealTypeChange = viewModel::setMealPlannerType,
+                        onGenerate = viewModel::generateMealPlan,
+                        onSelectOption = viewModel::selectMealPlanOption,
+                        onRefinementChange = viewModel::updateMealPlannerRefinement,
+                        onRefine = viewModel::refineMealPlan,
+                        onRecordChange = viewModel::setMealPlannerRecordMeal,
+                        onDeductInventoryChange = viewModel::setMealPlannerDeductInventory,
+                        onConfirm = viewModel::confirmMealPlan,
+                    )
+                }
             }
         }
     }

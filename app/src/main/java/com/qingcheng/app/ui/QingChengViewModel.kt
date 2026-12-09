@@ -105,7 +105,6 @@ data class InventoryEditorState(
 
 data class MealPlannerState(
     val mealType: MealType = MealType.LUNCH,
-    val inventoryText: String = "",
     val preferenceText: String = "",
     val inventoryOnly: Boolean = false,
     val loading: Boolean = false,
@@ -727,13 +726,10 @@ class QingChengViewModel(
     }
 
     fun openMealPlanner(mealType: MealType = MealType.LUNCH) {
-        val inventoryText = _state.value.inventory
-            .joinToString("、") { "${it.name} ${formatInventoryAmount(it.amount)}${it.unit}" }
         _state.update {
             it.copy(
                 mealPlanner = MealPlannerState(
                     mealType = mealType,
-                    inventoryText = inventoryText,
                 ),
             )
         }
@@ -741,12 +737,6 @@ class QingChengViewModel(
 
     fun dismissMealPlanner() {
         _state.update { it.copy(mealPlanner = null) }
-    }
-
-    fun updateMealPlannerInventoryText(value: String) {
-        _state.update {
-            it.copy(mealPlanner = it.mealPlanner?.copy(inventoryText = value, error = null))
-        }
     }
 
     fun updateMealPlannerPreferenceText(value: String) {
@@ -805,8 +795,9 @@ class QingChengViewModel(
         val planner = _state.value.mealPlanner ?: return
         val profile = _state.value.profile ?: return
         val today = _state.value.today ?: return
-        if (planner.inventoryText.isBlank()) {
-            _state.update { it.copy(mealPlanner = planner.copy(error = "请先填写现有食材")) }
+        val inventoryText = currentInventoryText()
+        if (inventoryText.isBlank()) {
+            _state.update { it.copy(mealPlanner = planner.copy(error = "请先在库存中添加食材")) }
             return
         }
         _state.update { it.copy(mealPlanner = planner.copy(loading = true, error = null)) }
@@ -817,7 +808,7 @@ class QingChengViewModel(
                     remainingCalories = today.remainingCalories,
                     targetCalories = today.targetCalories,
                     weeklyLossKg = profile.weeklyLossKg,
-                    inventoryText = planner.inventoryText,
+                    inventoryText = inventoryText,
                     preferenceText = planner.preferenceText,
                     inventoryOnly = planner.inventoryOnly,
                 )
@@ -851,6 +842,7 @@ class QingChengViewModel(
         val planner = _state.value.mealPlanner ?: return
         val profile = _state.value.profile ?: return
         val today = _state.value.today ?: return
+        val inventoryText = currentInventoryText()
         val current = planner.options.firstOrNull { it.id == planner.selectedOptionId }
             ?: planner.options.firstOrNull()
             ?: return
@@ -870,7 +862,7 @@ class QingChengViewModel(
                     remainingCalories = today.remainingCalories,
                     targetCalories = today.targetCalories,
                     weeklyLossKg = profile.weeklyLossKg,
-                    inventoryText = planner.inventoryText,
+                    inventoryText = inventoryText,
                     preferenceText = planner.preferenceText,
                     inventoryOnly = planner.inventoryOnly,
                     currentOption = current,
@@ -2186,6 +2178,11 @@ class QingChengViewModel(
 
     private fun formatInventoryAmount(value: Double): String =
         if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
+
+    private fun currentInventoryText(): String =
+        _state.value.inventory.joinToString("、") {
+            "${it.name} ${formatInventoryAmount(it.amount)}${it.unit}"
+        }
 
     companion object {
         private const val LOG_TAG = "QingChengAI"
