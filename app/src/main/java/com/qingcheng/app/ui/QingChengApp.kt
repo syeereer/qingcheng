@@ -40,6 +40,7 @@ import com.qingcheng.app.ui.navigation.QingChengNavHost
 import com.qingcheng.app.ui.screens.OnboardingScreen
 import com.qingcheng.app.ui.screens.InventoryEditorDialog
 import com.qingcheng.app.ui.screens.InventoryScreen
+import com.qingcheng.app.ui.screens.DietSummaryScreen
 import com.qingcheng.app.ui.screens.MealPlannerScreen
 import com.qingcheng.app.ui.screens.MonthCalendarScreen
 import com.qingcheng.app.ui.screens.SettingsScreen
@@ -143,6 +144,15 @@ fun QingChengApp(viewModel: QingChengViewModel) {
                             )
                         }
 
+                        AppDestination.DIET -> state.dietSummary?.let { summary ->
+                            DietSummaryScreen(
+                                state = summary,
+                                onRangeChange = viewModel::setDietSummaryRange,
+                                onRefreshInsight = viewModel::refreshDietInsights,
+                                onSavePreference = viewModel::saveDietPreference,
+                            )
+                        }
+
                         AppDestination.SETTINGS -> SettingsScreen(
                             state = state,
                             onRequestHealthPermission = {
@@ -193,6 +203,12 @@ fun QingChengApp(viewModel: QingChengViewModel) {
             onEstimate = viewModel::estimateMeal,
             onManual = viewModel::switchMealToManual,
             onCaloriesChange = viewModel::updateMealCalories,
+            onAddIngredient = viewModel::addMealIngredient,
+            onRemoveIngredient = viewModel::removeMealIngredient,
+            onIngredientNameChange = viewModel::updateMealIngredientName,
+            onIngredientAmountChange = viewModel::updateMealIngredientAmount,
+            onIngredientUnitChange = viewModel::updateMealIngredientUnit,
+            onIngredientGramsChange = viewModel::updateMealIngredientGrams,
             onConfirm = viewModel::confirmMeal,
             onDismiss = viewModel::dismissMealSheet,
         )
@@ -255,8 +271,13 @@ fun QingChengApp(viewModel: QingChengViewModel) {
                     targetCalories = state.today?.targetCalories ?: 0,
                     onBack = viewModel::dismissMealPlanner,
                     onInventoryTextChange = viewModel::updateMealPlannerInventoryText,
+                    onPreferenceTextChange = viewModel::updateMealPlannerPreferenceText,
+                    onInventoryOnlyChange = viewModel::setMealPlannerInventoryOnly,
                     onMealTypeChange = viewModel::setMealPlannerType,
                     onGenerate = viewModel::generateMealPlan,
+                    onSelectOption = viewModel::selectMealPlanOption,
+                    onRefinementChange = viewModel::updateMealPlannerRefinement,
+                    onRefine = viewModel::refineMealPlan,
                     onRecordChange = viewModel::setMealPlannerRecordMeal,
                     onDeductInventoryChange = viewModel::setMealPlannerDeductInventory,
                     onConfirm = viewModel::confirmMealPlan,

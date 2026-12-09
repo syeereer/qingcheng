@@ -1,6 +1,7 @@
 package com.qingcheng.app.data.local
 
 import com.qingcheng.app.domain.MealGroup
+import com.qingcheng.app.domain.MealIngredient
 import com.qingcheng.app.domain.MealItemEstimate
 import com.qingcheng.app.domain.MealType
 
@@ -19,6 +20,14 @@ object MealGroupMapper {
                 carbsGrams = it.carbsGrams,
                 fatGrams = it.fatGrams,
                 confidence = it.confidence,
+            )
+        },
+        ingredients = meal.ingredients.sortedBy { it.sortOrder }.map {
+            MealIngredient(
+                name = it.name,
+                amount = it.amount,
+                unit = it.unit,
+                grams = it.grams,
             )
         },
     )

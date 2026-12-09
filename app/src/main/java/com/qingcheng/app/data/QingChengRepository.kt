@@ -2,11 +2,13 @@ package com.qingcheng.app.data
 
 import androidx.room.withTransaction
 import com.qingcheng.app.data.local.DailyEnergySettingsEntity
+import com.qingcheng.app.data.local.DietPreferenceEntity
 import com.qingcheng.app.data.local.ExerciseEntryEntity
 import com.qingcheng.app.data.local.HealthDailyEntity
 import com.qingcheng.app.data.local.InventoryItemEntity
 import com.qingcheng.app.data.local.MealEntryEntity
 import com.qingcheng.app.data.local.MealGroupMapper
+import com.qingcheng.app.data.local.MealIngredientEntity
 import com.qingcheng.app.data.local.MealItemEntity
 import com.qingcheng.app.data.local.MealWithItems
 import com.qingcheng.app.data.local.ProfileEntity
@@ -17,6 +19,7 @@ import com.qingcheng.app.domain.ExerciseRecord
 import com.qingcheng.app.domain.ExerciseMetricType
 import com.qingcheng.app.domain.ExerciseMetrics
 import com.qingcheng.app.domain.InventoryItem
+import com.qingcheng.app.domain.DietPreference
 import com.qingcheng.app.domain.MealEstimate
 import com.qingcheng.app.domain.MealGroup
 import com.qingcheng.app.domain.MealType
@@ -127,6 +130,17 @@ class QingChengRepository(
                     carbsGrams = item.carbsGrams,
                     fatGrams = item.fatGrams,
                     confidence = item.confidence,
+                )
+            },
+            estimate.ingredients.mapIndexed { index, ingredient ->
+                MealIngredientEntity(
+                    id = UUID.randomUUID().toString(),
+                    mealId = mealId,
+                    name = ingredient.name.trim(),
+                    amount = ingredient.amount,
+                    unit = ingredient.unit.trim(),
+                    grams = ingredient.grams,
+                    sortOrder = index,
                 )
             },
         )
@@ -272,9 +286,29 @@ class QingChengRepository(
         }
     }
 
+    suspend fun getDietPreference(): DietPreference? =
+        database.dietPreferenceDao().get()?.let {
+            DietPreference(
+                summary = it.summary,
+                updatedAt = it.updatedAt,
+                manuallyEdited = it.manuallyEdited,
+            )
+        }
+
+    suspend fun saveDietPreference(summary: String, manuallyEdited: Boolean) {
+        database.dietPreferenceDao().upsert(
+            DietPreferenceEntity(
+                summary = summary.trim(),
+                updatedAt = System.currentTimeMillis(),
+                manuallyEdited = manuallyEdited,
+            ),
+        )
+    }
+
     suspend fun clearAllData() {
         database.withTransaction {
             database.maintenanceDao().clearMealItems()
+            database.maintenanceDao().clearMealIngredients()
             database.maintenanceDao().clearMeals()
             database.maintenanceDao().clearExercises()
             database.maintenanceDao().clearHealth()
@@ -282,6 +316,7 @@ class QingChengRepository(
             database.maintenanceDao().clearWeights()
             database.maintenanceDao().clearProfile()
             database.maintenanceDao().clearInventory()
+            database.maintenanceDao().clearDietPreference()
         }
     }
 
@@ -293,6 +328,7 @@ class QingChengRepository(
         health = database.healthDao().getAll(),
         energySettings = database.energySettingsDao().getAll(),
         inventory = database.inventoryDao().getAll(),
+        dietPreference = database.dietPreferenceDao().get(),
     )
 }
 
@@ -314,6 +350,7 @@ data class ExportRows(
     val health: List<HealthDailyEntity>,
     val energySettings: List<DailyEnergySettingsEntity>,
     val inventory: List<InventoryItemEntity>,
+    val dietPreference: DietPreferenceEntity?,
 )
 
 private fun ProfileEntity.toDomain(): UserProfile = UserProfile(

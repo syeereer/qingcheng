@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import com.qingcheng.app.domain.ExerciseMetricType
 import com.qingcheng.app.domain.ExerciseMetrics
 import com.qingcheng.app.domain.MealEstimate
 import com.qingcheng.app.ui.ExerciseSheetState
+import com.qingcheng.app.ui.MealIngredientDraft
 import com.qingcheng.app.ui.MealSheetState
 import com.qingcheng.app.ui.theme.Ink
 import com.qingcheng.app.ui.theme.InkSoft
@@ -62,6 +64,12 @@ fun MealEntrySheet(
     onEstimate: () -> Unit,
     onManual: () -> Unit,
     onCaloriesChange: (String) -> Unit,
+    onAddIngredient: () -> Unit,
+    onRemoveIngredient: (String) -> Unit,
+    onIngredientNameChange: (String, String) -> Unit,
+    onIngredientAmountChange: (String, String) -> Unit,
+    onIngredientUnitChange: (String, String) -> Unit,
+    onIngredientGramsChange: (String, String) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -104,6 +112,18 @@ fun MealEntrySheet(
                     estimate = state.estimate,
                     editedCalories = state.editedCalories,
                     onCaloriesChange = onCaloriesChange,
+                )
+                Spacer(Modifier.height(12.dp))
+                MealIngredientEditor(
+                    ingredients = state.ingredients,
+                    legacyNeedsReview = state.legacyNeedsReview,
+                    onReestimate = onEstimate,
+                    onAdd = onAddIngredient,
+                    onRemove = onRemoveIngredient,
+                    onNameChange = onIngredientNameChange,
+                    onAmountChange = onIngredientAmountChange,
+                    onUnitChange = onIngredientUnitChange,
+                    onGramsChange = onIngredientGramsChange,
                 )
                 Spacer(Modifier.height(10.dp))
             }
@@ -327,6 +347,115 @@ private fun EstimateCard(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun MealIngredientEditor(
+    ingredients: List<MealIngredientDraft>,
+    legacyNeedsReview: Boolean,
+    onReestimate: () -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (String) -> Unit,
+    onNameChange: (String, String) -> Unit,
+    onAmountChange: (String, String) -> Unit,
+    onUnitChange: (String, String) -> Unit,
+    onGramsChange: (String, String) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(White, RoundedCornerShape(8.dp))
+            .border(1.dp, Line, RoundedCornerShape(8.dp))
+            .padding(12.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("食材明细", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text("${ingredients.size} 项 · 只用于长期统计，不重复计算热量", fontSize = 8.sp, color = InkSoft)
+            }
+            TextButton(onClick = onAdd) {
+                Text("补一种", fontSize = 9.sp, color = Ink)
+            }
+        }
+        if (legacyNeedsReview) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(PaperDeep, RoundedCornerShape(6.dp))
+                    .padding(9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "这是旧记录，还没有食材明细，补全后才会进入饮食统计。",
+                    fontSize = 8.sp,
+                    lineHeight = 13.sp,
+                    color = Tomato,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onReestimate) {
+                    Text("重新识别", fontSize = 9.sp, color = Ink)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        ingredients.forEachIndexed { index, ingredient ->
+            if (index > 0) {
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Line.copy(alpha = 0.55f)))
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = ingredient.name,
+                    onValueChange = { onNameChange(ingredient.id, it) },
+                    label = { Text("食材") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.5f),
+                )
+                Spacer(Modifier.width(5.dp))
+                OutlinedTextField(
+                    value = ingredient.amount,
+                    onValueChange = { onAmountChange(ingredient.id, it) },
+                    label = { Text("数量") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(0.8f),
+                )
+                Spacer(Modifier.width(5.dp))
+                OutlinedTextField(
+                    value = ingredient.unit,
+                    onValueChange = { onUnitChange(ingredient.id, it) },
+                    label = { Text("单位") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.8f),
+                )
+                Box(
+                    Modifier.size(34.dp).clickable { onRemove(ingredient.id) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Delete, contentDescription = "删除食材", tint = InkSoft, modifier = Modifier.size(16.dp))
+                }
+            }
+            OutlinedTextField(
+                value = ingredient.grams,
+                onValueChange = { onGramsChange(ingredient.id, it) },
+                label = { Text("折算克数，可留空") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
+            )
+        }
+        if (ingredients.isEmpty()) {
+            Text("至少补一种食材后才能保存。", fontSize = 8.sp, color = Tomato)
+        }
     }
 }
 

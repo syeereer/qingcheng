@@ -5,10 +5,16 @@ import com.qingcheng.app.data.settings.AvailableModel
 import com.qingcheng.app.domain.ExerciseEstimate
 import com.qingcheng.app.domain.ExerciseMetricType
 import com.qingcheng.app.domain.ExerciseMetrics
+import com.qingcheng.app.domain.DietIngredientTotal
+import com.qingcheng.app.domain.DietInsight
+import com.qingcheng.app.domain.HealthySubstitution
 import com.qingcheng.app.domain.MealEstimate
+import com.qingcheng.app.domain.MealIngredient
 import com.qingcheng.app.domain.MealItemEstimate
+import com.qingcheng.app.domain.MealPlanDish
 import com.qingcheng.app.domain.MealPlanIngredient
-import com.qingcheng.app.domain.MealPlanSuggestion
+import com.qingcheng.app.domain.MealPlanOption
+import com.qingcheng.app.domain.MealPlanRecommendation
 import com.qingcheng.app.domain.MealType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +36,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 class OpenAiClient(
     private val settingsRepository: AppSettingsRepository,
@@ -53,7 +60,7 @@ class OpenAiClient(
                 返回结构：
                 {
                   "items": [{
-                    "name": "食物名",
+                    "name": "菜品或食物名",
                     "amountText": "份量",
                     "estimatedGrams": 150,
                     "calories": 174,
@@ -61,6 +68,12 @@ class OpenAiClient(
                     "carbsGrams": 38.8,
                     "fatGrams": 0.5,
                     "confidence": 0.8
+                  }],
+                  "ingredients": [{
+                    "name": "鸡蛋",
+                    "amount": 2,
+                    "unit": "个",
+                    "grams": 100
                   }],
                   "assumptions": ["估算假设"],
                   "needsClarification": false,
@@ -72,11 +85,18 @@ class OpenAiClient(
                 3. amountText 使用“半碗、一杯、一份、两个”等用户能理解的中文份量。
                 4. 信息不足时仍给保守估算，并在 assumptions 中说明关键假设。
                 5. 只有缺少关键信息且无法合理估算时，才把 needsClarification 设为 true 并填写 question。
+                6. items 表示用户实际吃的菜品或食物，用于计算热量，不重复累加。
+                7. ingredients 表示拆开后的可统计食材，例如番茄炒蛋拆成番茄、鸡蛋、食用油。
+                8. ingredients 的 name 使用简洁标准名称，amount 必须大于 0，unit 使用 g、个、颗、份、ml 等明确单位。
+                9. grams 是折算后的克数；无法合理折算时返回 null，不能编造。
+                10. ingredients 至少返回一项，且应覆盖这道餐里的主要食材。
             """.trimIndent(),
             user = text,
+            jsonResponse = true,
         )
         val dto = json.decodeFromString<MealResponseDto>(extractJson(content))
         require(dto.items.isNotEmpty()) { "AI 没有返回食物明细" }
+        require(dto.ingredients.isNotEmpty()) { "AI 没有返回食材明细" }
         return MealEstimate(
             items = dto.items.map {
                 MealItemEstimate(
@@ -88,6 +108,15 @@ class OpenAiClient(
                     carbsGrams = it.carbsGrams.coerceAtLeast(0.0),
                     fatGrams = it.fatGrams.coerceAtLeast(0.0),
                     confidence = it.confidence.toConfidence(),
+                )
+            },
+            ingredients = dto.ingredients.map {
+                MealIngredient(
+                    name = it.name.trim(),
+                    amount = it.amount.takeIf { amount -> amount > 0.0 }
+                        ?: error("食材数量无效"),
+                    unit = it.unit.trim().ifBlank { error("食材单位为空") },
+                    grams = it.grams?.takeIf { grams -> grams > 0.0 },
                 )
             },
             assumptions = dto.assumptions,
@@ -135,6 +164,7 @@ class OpenAiClient(
                 7. 缺少信息时做保守估算并写明假设。
             """.trimIndent(),
             user = context,
+            jsonResponse = true,
         )
         val dto = json.decodeFromString<ExerciseResponseDto>(extractJson(content))
         val metrics = ExerciseMetrics(
@@ -161,36 +191,49 @@ class OpenAiClient(
         )
     }
 
-    suspend fun generateMealPlan(
+    suspend fun generateMealPlans(
         mealType: MealType,
         remainingCalories: Int,
         targetCalories: Int,
         weeklyLossKg: Double,
         inventoryText: String,
-    ): MealPlanSuggestion {
+        preferenceText: String,
+        inventoryOnly: Boolean,
+    ): MealPlanRecommendation {
         val content = chat(
             system = """
-                你是中文减脂配餐助手。根据用户现有食材、目标餐次、当天剩余可摄入热量和减重目标，生成一份可执行的单餐方案。
+                你是中文减脂配餐助手。根据用户现有食材、饮食偏好、目标餐次、当天剩余可摄入热量和减重目标，
+                生成三套可以直接选择的成品菜组合。
                 只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
                 返回结构：
                 {
-                  "name": "菜品名称",
-                  "description": "简短说明搭配和份量",
-                  "calories": 480,
-                  "proteinGrams": 38,
-                  "carbsGrams": 45,
-                  "fatGrams": 16,
-                  "ingredients": [
-                    {"name": "鸡胸肉", "amount": 150, "unit": "g"}
-                  ],
+                  "options": [{
+                    "name": "组合名称",
+                    "description": "简短说明搭配和份量",
+                    "calories": 480,
+                    "proteinGrams": 38,
+                    "carbsGrams": 45,
+                    "fatGrams": 16,
+                    "dishes": [
+                      {"name": "香煎鸡胸肉", "portion": "180 g", "calories": 265},
+                      {"name": "蒜蓉西兰花", "portion": "180 g", "calories": 90}
+                    ],
+                    "ingredients": [
+                      {"name": "鸡胸肉", "amount": 180, "unit": "g"}
+                    ],
+                    "extras": []
+                  }],
                   "assumptions": ["估算假设"]
                 }
                 规则：
-                1. calories 必须是正整数，并且尽量不超过当天剩余可摄入热量。
-                2. 优先使用库存中的食材，不要编造库存完全没有的主要食材。
-                3. ingredients 只填写本次实际使用的食材和数量，名称尽量与库存名称一致。
-                4. amount 必须大于 0，unit 使用 g、个、颗、份、ml 等明确单位。
-                5. 保持高蛋白、蔬菜充足，符合减脂目标。
+                1. 必须返回 3 套不同组合，每套都以热量合适为第一优先级，尽量不超过当天剩余可摄入热量。
+                2. 每套菜品数量不固定，可以是一道菜，也可以是多道菜，不要为了凑数量硬拆。
+                3. dishes 是成品菜或直接入口的食物，用于展示和计算热量；ingredients 是用于长期统计的食材明细。
+                4. ingredients 的 amount 必须大于 0，unit 使用 g、个、颗、份、ml 等明确单位。
+                5. inventoryOnly 为 true 时，不得使用库存外食材，extras 必须为空。
+                6. inventoryOnly 为 false 时，可以少量补充葱、姜、蒜、调料等库存外食材，并写入 extras。
+                7. 用户明确想吃、不想吃或口味偏好必须优先满足。
+                8. 保持高蛋白、蔬菜充足，符合减脂目标。
             """.trimIndent(),
             user = """
                 目标餐次：${mealType.label}
@@ -198,24 +241,221 @@ class OpenAiClient(
                 当天建议摄入：$targetCalories kcal
                 每周减重目标：${"%.1f".format(weeklyLossKg)} kg
                 现有食材：$inventoryText
+                饮食偏好：${preferenceText.ifBlank { "无特别要求" }}
+                库存条件：${if (inventoryOnly) "只使用现有库存" else "允许补充少量库存外食材"}
             """.trimIndent(),
-            maxTokens = 1400,
+            maxTokens = 2600,
+            jsonResponse = true,
+        )
+        val initialDto = runCatching {
+            json.decodeFromString<MealPlanResponseDto>(extractJson(content))
+        }.getOrNull()
+        val responseOptions = initialDto?.options?.toMutableList() ?: mutableListOf()
+        val responseAssumptions = initialDto?.assumptions.orEmpty().toMutableList()
+        var fallbackAttempts = 0
+        while (responseOptions.size < 3 && fallbackAttempts < 1) {
+            fallbackAttempts += 1
+            val existingNames = responseOptions.map { it.name }.filter(String::isNotBlank)
+            val fallbackContent = chat(
+                system = """
+                    你是中文减脂配餐助手。只返回一套此前没有出现过的成品菜组合。
+                    只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
+                    返回结构：
+                    {
+                      "options": [{
+                        "name": "组合名称",
+                        "description": "简短说明",
+                        "calories": 480,
+                        "proteinGrams": 38,
+                        "carbsGrams": 45,
+                        "fatGrams": 16,
+                        "dishes": [{"name": "成品菜", "portion": "1 份", "calories": 300}],
+                        "ingredients": [{"name": "食材", "amount": 100, "unit": "g"}],
+                        "extras": []
+                      }],
+                      "assumptions": []
+                    }
+                    规则：
+                    1. 只返回 1 套，热量尽量接近当天剩余可摄入量。
+                    2. 菜品数量不固定，一道或多道都可以。
+                    3. inventoryOnly 为 true 时不得加入库存外食材，extras 必须为空。
+                    4. 不得重复已有组合名称。
+                """.trimIndent(),
+                user = """
+                    目标餐次：${mealType.label}
+                    当天剩余可摄入：$remainingCalories kcal
+                    现有食材：$inventoryText
+                    饮食偏好：${preferenceText.ifBlank { "无特别要求" }}
+                    库存条件：${if (inventoryOnly) "只使用现有库存" else "允许补充少量库存外食材"}
+                    已有组合：${existingNames.joinToString("、").ifBlank { "暂无" }}
+                """.trimIndent(),
+                maxTokens = 1200,
+                jsonResponse = true,
+            )
+            runCatching {
+                json.decodeFromString<MealPlanResponseDto>(extractJson(fallbackContent))
+            }.onSuccess { fallbackDto ->
+                responseOptions += fallbackDto.options
+                responseAssumptions += fallbackDto.assumptions
+            }
+        }
+        val distinctOptions = responseOptions
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.name.trim() }
+        val aiOptions = distinctOptions.mapIndexed { index, option ->
+            option.toDomain(
+                id = "plan-${UUID.randomUUID()}",
+                inventoryOnly = inventoryOnly,
+                fallbackIndex = index,
+            )
+        }
+        val fallbackOptions = localMealPlanFallback(
+            inventoryText = inventoryText,
+            remainingCalories = remainingCalories,
+            inventoryOnly = inventoryOnly,
+        )
+        val options = (aiOptions + fallbackOptions)
+            .distinctBy { it.name.trim() }
+            .take(3)
+        val assumptions = responseAssumptions + if (aiOptions.size < 3) {
+            listOf("部分搭配由本地按现有食材补充，仍以热量目标为优先。")
+        } else {
+            emptyList()
+        }
+        return MealPlanRecommendation(
+            options = options,
+            assumptions = assumptions.distinct(),
+        )
+    }
+
+    suspend fun refineMealPlan(
+        mealType: MealType,
+        remainingCalories: Int,
+        targetCalories: Int,
+        weeklyLossKg: Double,
+        inventoryText: String,
+        preferenceText: String,
+        inventoryOnly: Boolean,
+        currentOption: MealPlanOption,
+        refinement: String,
+    ): MealPlanOption {
+        val current = buildString {
+            appendLine("名称：${currentOption.name}")
+            appendLine("说明：${currentOption.description}")
+            appendLine("热量：${currentOption.calories} kcal")
+            appendLine("菜品：")
+            currentOption.dishes.forEach {
+                appendLine("- ${it.name} ${it.portion} ${it.calories} kcal")
+            }
+            appendLine("食材：")
+            currentOption.ingredients.forEach {
+                appendLine("- ${it.name} ${it.amount}${it.unit}")
+            }
+        }
+        val content = chat(
+            system = """
+                你是中文减脂配餐助手。请根据用户对当前菜品组合的修改要求，返回一套修改后的成品菜组合。
+                只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
+                返回结构：
+                {
+                  "options": [{
+                    "name": "组合名称",
+                    "description": "简短说明",
+                    "calories": 480,
+                    "proteinGrams": 38,
+                    "carbsGrams": 45,
+                    "fatGrams": 16,
+                    "dishes": [
+                      {"name": "成品菜", "portion": "1 份", "calories": 300}
+                    ],
+                    "ingredients": [
+                      {"name": "食材", "amount": 100, "unit": "g"}
+                    ],
+                    "extras": []
+                  }],
+                  "assumptions": []
+                }
+                规则：
+                1. 只返回一套修改后的组合，保留用户未要求改变的部分。
+                2. 菜量不固定，可以是一道或多道，以热量合适为准。
+                3. inventoryOnly 为 true 时不得加入库存外食材，extras 必须为空。
+                4. 必须继续满足用户原始偏好和这次修改要求。
+            """.trimIndent(),
+            user = """
+                目标餐次：${mealType.label}
+                当天剩余可摄入：$remainingCalories kcal
+                当天建议摄入：$targetCalories kcal
+                每周减重目标：${"%.1f".format(weeklyLossKg)} kg
+                现有食材：$inventoryText
+                饮食偏好：${preferenceText.ifBlank { "无特别要求" }}
+                库存条件：${if (inventoryOnly) "只使用现有库存" else "允许补充少量库存外食材"}
+                当前组合：
+                $current
+                修改要求：$refinement
+            """.trimIndent(),
+            maxTokens = 1800,
+            jsonResponse = true,
         )
         val dto = json.decodeFromString<MealPlanResponseDto>(extractJson(content))
-        require(dto.name.isNotBlank()) { "AI 没有返回配餐名称" }
-        require(dto.ingredients.isNotEmpty()) { "AI 没有返回食材用量" }
-        return MealPlanSuggestion(
-            name = dto.name,
-            description = dto.description,
-            calories = dto.calories.coerceIn(1, 10_000),
-            proteinGrams = dto.proteinGrams.coerceAtLeast(0.0),
-            carbsGrams = dto.carbsGrams.coerceAtLeast(0.0),
-            fatGrams = dto.fatGrams.coerceAtLeast(0.0),
-            ingredients = dto.ingredients.map {
-                MealPlanIngredient(
-                    name = it.name,
-                    amount = it.amount.takeIf { amount -> amount > 0.0 } ?: error("配餐食材数量无效"),
-                    unit = it.unit,
+        require(dto.options.isNotEmpty()) { "AI 没有返回调整后的组合" }
+        return dto.options.first().toDomain(
+            id = currentOption.id,
+            inventoryOnly = inventoryOnly,
+            fallbackIndex = 0,
+        )
+    }
+
+    suspend fun summarizeDiet(
+        rangeDays: Int,
+        ingredients: List<DietIngredientTotal>,
+        mealDescriptions: List<String>,
+        currentPreference: String,
+    ): DietInsight {
+        val ingredientLines = ingredients.take(80).joinToString("\n") {
+            "- ${it.name} ${formatAmount(it.amount)}${it.unit}" +
+                if (it.grams > 0.0) "（约 ${formatAmount(it.grams)} g）" else ""
+        }
+        val content = chat(
+            system = """
+                你是中文饮食偏好和健康替换助手。根据用户的饮食记录，总结长期口味偏好，并给出容易尝试的健康替换建议。
+                只返回 JSON，不要 Markdown，不要解释，不要增加结构外字段。
+                返回结构：
+                {
+                  "preferenceSummary": "每周口味偏好总结",
+                  "substitutions": [
+                    {
+                      "original": "常吃或想替换的食物",
+                      "replacement": "更容易坚持的替换",
+                      "reason": "口感和营养理由"
+                    }
+                  ],
+                  "assumptions": ["说明"]
+                }
+                规则：
+                1. preferenceSummary 要具体描述常吃、偏好口味、可能的问题，不要泛泛而谈。
+                2. substitutions 返回 3 到 5 条，必须兼顾口感，替换要容易尝试。
+                3. 不要要求用户完全戒掉喜欢的食物，优先做小幅度替换。
+                4. 如果当前已有偏好总结，保留其中合理内容并更新。
+            """.trimIndent(),
+            user = """
+                统计范围：最近 $rangeDays 天
+                当前偏好总结：${currentPreference.ifBlank { "暂无" }}
+                食材累计：
+                ${ingredientLines.ifBlank { "暂无完整食材明细" }}
+                最近餐次：
+                ${mealDescriptions.take(30).joinToString("\n") { "- $it" }.ifBlank { "暂无" }}
+            """.trimIndent(),
+            maxTokens = 1800,
+            jsonResponse = true,
+        )
+        val dto = json.decodeFromString<DietInsightResponseDto>(extractJson(content))
+        return DietInsight(
+            preferenceSummary = dto.preferenceSummary.trim(),
+            substitutions = dto.substitutions.map {
+                HealthySubstitution(
+                    original = it.original.trim(),
+                    replacement = it.replacement.trim(),
+                    reason = it.reason.trim(),
                 )
             },
             assumptions = dto.assumptions,
@@ -315,6 +555,7 @@ class OpenAiClient(
         system: String,
         user: String,
         maxTokens: Int = 1200,
+        jsonResponse: Boolean = false,
     ): String {
         val settings = settingsRepository.modelSettings()
         require(settings.isConfigured) { "请先完整填写模型 URL、模型名称和 API Key" }
@@ -322,8 +563,15 @@ class OpenAiClient(
             put("model", settings.modelName)
             put("temperature", 0.1)
             put("max_tokens", maxTokens)
-            settings.reasoningEffort.takeIf(String::isNotBlank)?.let {
+            // Structured responses must leave budget for the final JSON, not chain-of-thought.
+            val effort = if (jsonResponse) "low" else settings.reasoningEffort
+            effort.takeIf(String::isNotBlank)?.let {
                 put("reasoning_effort", it)
+            }
+            if (jsonResponse) {
+                put("response_format", buildJsonObject {
+                    put("type", "json_object")
+                })
             }
             put("messages", buildJsonArray {
                 add(buildJsonObject {
@@ -418,6 +666,7 @@ class OpenAiClient(
 @Serializable
 private data class MealResponseDto(
     val items: List<MealItemDto> = emptyList(),
+    val ingredients: List<MealIngredientDto> = emptyList(),
     val assumptions: List<String> = emptyList(),
     val needsClarification: Boolean = false,
     val question: String? = null,
@@ -433,6 +682,14 @@ private data class MealItemDto(
     val carbsGrams: Double = 0.0,
     val fatGrams: Double = 0.0,
     val confidence: JsonElement? = null,
+)
+
+@Serializable
+private data class MealIngredientDto(
+    val name: String = "",
+    val amount: Double = 0.0,
+    val unit: String = "",
+    val grams: Double? = null,
 )
 
 @Serializable
@@ -454,22 +711,188 @@ private data class ExerciseResponseDto(
 
 @Serializable
 private data class MealPlanResponseDto(
+    val options: List<MealPlanOptionDto> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+private data class MealPlanOptionDto(
     val name: String = "",
     val description: String = "",
     val calories: Int = 0,
     val proteinGrams: Double = 0.0,
     val carbsGrams: Double = 0.0,
     val fatGrams: Double = 0.0,
+    val dishes: List<MealPlanDishDto> = emptyList(),
     val ingredients: List<MealPlanIngredientDto> = emptyList(),
-    val assumptions: List<String> = emptyList(),
+    val extras: List<String> = emptyList(),
+)
+
+@Serializable
+private data class MealPlanDishDto(
+    val name: String = "",
+    val portion: String = "",
+    val calories: Int = 0,
 )
 
 @Serializable
 private data class MealPlanIngredientDto(
-    val name: String,
-    val amount: Double,
-    val unit: String,
+    val name: String = "",
+    val amount: Double = 0.0,
+    val unit: String = "",
 )
+
+@Serializable
+private data class DietInsightResponseDto(
+    val preferenceSummary: String = "",
+    val substitutions: List<HealthySubstitutionDto> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+private data class HealthySubstitutionDto(
+    val original: String = "",
+    val replacement: String = "",
+    val reason: String = "",
+)
+
+private fun MealPlanOptionDto.toDomain(
+    id: String,
+    inventoryOnly: Boolean,
+    fallbackIndex: Int,
+): MealPlanOption {
+    require(name.isNotBlank()) { "AI 没有返回配餐名称" }
+    require(dishes.isNotEmpty()) { "AI 没有返回菜品" }
+    require(ingredients.isNotEmpty()) { "AI 没有返回食材用量" }
+    val dishCalories = dishes.sumOf { it.calories.coerceAtLeast(0) }
+    val normalizedCalories = (dishCalories.takeIf { it > 0 } ?: calories).coerceIn(1, 10_000)
+    var assignedCalories = 0
+    val normalizedDishes = dishes.mapIndexed { index, dish ->
+        val dishCalories = if (dishCalories > 0) {
+            dish.calories.coerceIn(0, 10_000)
+        } else if (index == dishes.lastIndex) {
+            (normalizedCalories - assignedCalories).coerceAtLeast(1)
+        } else {
+            (normalizedCalories / dishes.size).coerceAtLeast(1).also {
+                assignedCalories += it
+            }
+        }
+        MealPlanDish(
+            name = dish.name.ifBlank { "菜品 ${fallbackIndex + 1}" },
+            portion = dish.portion.ifBlank { "1 份" },
+            calories = dishCalories,
+        )
+    }
+    return MealPlanOption(
+        id = id,
+        name = name,
+        description = description,
+        calories = normalizedCalories,
+        proteinGrams = proteinGrams.coerceAtLeast(0.0),
+        carbsGrams = carbsGrams.coerceAtLeast(0.0),
+        fatGrams = fatGrams.coerceAtLeast(0.0),
+        dishes = normalizedDishes,
+        ingredients = ingredients.map {
+            MealPlanIngredient(
+                name = it.name.trim().ifBlank { error("配餐食材名称为空") },
+                amount = it.amount.takeIf { amount -> amount > 0.0 }
+                    ?: error("配餐食材数量无效"),
+                unit = it.unit.trim().ifBlank { error("配餐食材单位为空") },
+            )
+        },
+        extras = if (inventoryOnly) emptyList() else extras.map(String::trim).filter(String::isNotBlank),
+    )
+}
+
+private fun formatAmount(value: Double): String =
+    if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
+
+private fun localMealPlanFallback(
+    inventoryText: String,
+    remainingCalories: Int,
+    inventoryOnly: Boolean,
+): List<MealPlanOption> {
+    val target = remainingCalories.coerceIn(320, 900)
+    val hasChicken = Regex("鸡胸|鸡肉|鸡").containsMatchIn(inventoryText)
+    val hasEgg = Regex("蛋").containsMatchIn(inventoryText)
+    val hasRice = Regex("米|饭").containsMatchIn(inventoryText)
+    val hasTomato = Regex("番茄|西红柿").containsMatchIn(inventoryText)
+    val hasGreens = Regex("生菜|西兰花|菜").containsMatchIn(inventoryText)
+    val extras = if (inventoryOnly) emptyList() else listOf("黑胡椒", "少量生抽")
+    fun ingredient(name: String, amount: Double, unit: String) =
+        MealPlanIngredient(name, amount, unit)
+
+    val chickenName = if (hasChicken) "鸡胸肉" else "鸡蛋"
+    val greenName = if (hasGreens) "蔬菜" else "混合蔬菜"
+    val riceName = if (hasRice) "米饭" else "主食"
+    val eggAmount = if (hasEgg) 2.0 else 1.0
+    val firstCalories = target
+    val secondCalories = (target * 0.9).toInt().coerceAtLeast(280)
+    val thirdCalories = (target * 0.8).toInt().coerceAtLeast(260)
+
+    return listOf(
+        MealPlanOption(
+            id = "local-${UUID.randomUUID()}",
+            name = if (hasChicken) "清爽鸡胸蔬菜碗" else "清爽鸡蛋蔬菜碗",
+            description = "优先用现有食材，做法简单，热量接近当前目标。",
+            calories = firstCalories,
+            proteinGrams = if (hasChicken) 42.0 else 20.0,
+            carbsGrams = 34.0,
+            fatGrams = 14.0,
+            dishes = listOf(
+                MealPlanDish(
+                    name = if (hasChicken) "鸡胸肉蔬菜碗" else "鸡蛋蔬菜碗",
+                    portion = "1 碗",
+                    calories = firstCalories,
+                ),
+            ),
+            ingredients = listOf(
+                ingredient(chickenName, if (hasChicken) 160.0 else eggAmount, if (hasChicken) "g" else "个"),
+                ingredient(greenName, 180.0, "g"),
+                ingredient(riceName, 120.0, "g"),
+            ),
+            extras = extras,
+        ),
+        MealPlanOption(
+            id = "local-${UUID.randomUUID()}",
+            name = "番茄鸡蛋盖饭",
+            description = "番茄和鸡蛋做主菜，搭配一小碗米饭，口味稳妥。",
+            calories = secondCalories,
+            proteinGrams = 24.0,
+            carbsGrams = 58.0,
+            fatGrams = 16.0,
+            dishes = listOf(
+                MealPlanDish("番茄炒蛋", "1 份", (secondCalories * 0.58).toInt()),
+                MealPlanDish("米饭", "1 小碗", secondCalories - (secondCalories * 0.58).toInt()),
+            ),
+            ingredients = listOf(
+                ingredient("鸡蛋", eggAmount, "个"),
+                ingredient("番茄", if (hasTomato) 2.0 else 1.0, "个"),
+                ingredient(riceName, 150.0, "g"),
+            ),
+            extras = if (inventoryOnly) emptyList() else listOf("葱"),
+        ),
+        MealPlanOption(
+            id = "local-${UUID.randomUUID()}",
+            name = "蔬菜蛋炒饭",
+            description = "一锅完成，搭配清汤，适合不想准备太多菜的时候。",
+            calories = thirdCalories,
+            proteinGrams = 22.0,
+            carbsGrams = 54.0,
+            fatGrams = 15.0,
+            dishes = listOf(
+                MealPlanDish("蔬菜蛋炒饭", "1 盘", (thirdCalories * 0.72).toInt()),
+                MealPlanDish("番茄清汤", "1 碗", thirdCalories - (thirdCalories * 0.72).toInt()),
+            ),
+            ingredients = listOf(
+                ingredient("鸡蛋", eggAmount, "个"),
+                ingredient(greenName, 150.0, "g"),
+                ingredient(riceName, 160.0, "g"),
+            ),
+            extras = if (inventoryOnly) emptyList() else listOf("葱"),
+        ),
+    )
+}
 
 @Serializable
 private data class ModelsResponseDto(

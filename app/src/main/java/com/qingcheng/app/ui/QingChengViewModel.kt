@@ -29,9 +29,15 @@ import com.qingcheng.app.domain.ExerciseEstimate
 import com.qingcheng.app.domain.ExerciseMetricType
 import com.qingcheng.app.domain.ExerciseMetrics
 import com.qingcheng.app.domain.ExerciseRecord
+import com.qingcheng.app.domain.DietIngredientTotal
+import com.qingcheng.app.domain.DietInsight
+import com.qingcheng.app.domain.DietPreference
+import com.qingcheng.app.domain.HealthySubstitution
 import com.qingcheng.app.domain.MealEstimate
+import com.qingcheng.app.domain.MealIngredient
 import com.qingcheng.app.domain.MealItemEstimate
-import com.qingcheng.app.domain.MealPlanSuggestion
+import com.qingcheng.app.domain.MealPlanDish
+import com.qingcheng.app.domain.MealPlanOption
 import com.qingcheng.app.domain.MealType
 import com.qingcheng.app.domain.InventoryItem
 import com.qingcheng.app.domain.TrendDay
@@ -41,6 +47,7 @@ import com.qingcheng.app.domain.WeightRecord
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -99,11 +106,17 @@ data class InventoryEditorState(
 data class MealPlannerState(
     val mealType: MealType = MealType.LUNCH,
     val inventoryText: String = "",
+    val preferenceText: String = "",
+    val inventoryOnly: Boolean = false,
     val loading: Boolean = false,
-    val suggestion: MealPlanSuggestion? = null,
+    val options: List<MealPlanOption> = emptyList(),
+    val selectedOptionId: String? = null,
+    val refinementText: String = "",
+    val refining: Boolean = false,
     val recordMeal: Boolean = true,
     val deductInventory: Boolean = true,
     val error: String? = null,
+    val assumptions: List<String> = emptyList(),
 )
 
 data class CalendarDayState(
@@ -138,6 +151,28 @@ data class MealSheetState(
     val estimate: MealEstimate? = null,
     val editedCalories: String = "",
     val manualMode: Boolean = false,
+    val ingredients: List<MealIngredientDraft> = emptyList(),
+    val legacyNeedsReview: Boolean = false,
+    val error: String? = null,
+)
+
+data class MealIngredientDraft(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "",
+    val amount: String = "",
+    val unit: String = "",
+    val grams: String = "",
+)
+
+data class DietSummaryUiState(
+    val rangeDays: Int = 30,
+    val ingredients: List<DietIngredientTotal> = emptyList(),
+    val completeMealCount: Int = 0,
+    val incompleteMealCount: Int = 0,
+    val preference: DietPreference? = null,
+    val insight: DietInsight? = null,
+    val loading: Boolean = false,
+    val insightLoading: Boolean = false,
     val error: String? = null,
 )
 
@@ -165,6 +200,7 @@ data class QingChengUiState(
     val profile: UserProfile? = null,
     val today: TodayUiState? = null,
     val trends: TrendsUiState? = null,
+    val dietSummary: DietSummaryUiState? = null,
     val modelSettings: ModelSettings = ModelSettings(),
     val modelCatalog: List<AvailableModel> = emptyList(),
     val modelCatalogLoading: Boolean = false,
@@ -227,6 +263,7 @@ class QingChengViewModel(
                 val theme = settingsRepository.appTheme()
                 val inventory = repository.getInventory()
                 val selectedDate = _state.value.selectedDate
+                val dietSummary = buildDietSummary(_state.value.dietSummary?.rangeDays ?: 30)
                 val healthAvailable = healthManager.isAvailable()
                 val permissions = healthManager.grantedPermissions()
                 if (syncHealth && selectedDate == LocalDate.now() && profile != null && healthAvailable &&
@@ -245,6 +282,7 @@ class QingChengViewModel(
                         modelSettings = modelSettings,
                         theme = theme,
                         inventory = inventory,
+                        dietSummary = dietSummary,
                         healthAvailable = healthAvailable,
                         healthPermissionGranted = permissions.contains(healthManager.stepsPermission),
                         healthBackgroundGranted = permissions.contains(healthManager.backgroundPermission),
@@ -267,6 +305,112 @@ class QingChengViewModel(
     fun setTrendRange(days: Int) {
         trendRangeDays = if (days == 30) 30 else 7
         refreshAll(syncHealth = false)
+    }
+
+    fun setDietSummaryRange(days: Int) {
+        val range = days.takeIf { it in listOf(7, 30, 90) } ?: 30
+        _state.update {
+            it.copy(
+                dietSummary = (it.dietSummary ?: DietSummaryUiState()).copy(
+                    rangeDays = range,
+                    loading = true,
+                    error = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            runCatching { buildDietSummary(range) }
+                .onSuccess { summary ->
+                    _state.update { it.copy(dietSummary = summary) }
+                }
+                .onFailure {
+                    _state.update {
+                        it.copy(
+                            dietSummary = (it.dietSummary ?: DietSummaryUiState()).copy(
+                                rangeDays = range,
+                                loading = false,
+                                error = it.message ?: "加载饮食总结失败",
+                            ),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun refreshDietInsights() {
+        val current = _state.value.dietSummary ?: return
+        if (current.insightLoading) return
+        _state.update {
+            it.copy(dietSummary = current.copy(insightLoading = true, error = null))
+        }
+        viewModelScope.launch {
+            runCatching {
+                val end = LocalDate.now()
+                val meals = repository.getMeals(end.minusDays(6), end)
+                    .filter { it.group.hasIngredientDetails }
+                val totals = aggregateDietIngredients(meals)
+                openAiClient.summarizeDiet(
+                    rangeDays = 7,
+                    ingredients = totals,
+                    mealDescriptions = meals.map {
+                        "${it.date} ${it.group.type.label}：${it.group.rawText}"
+                    },
+                    currentPreference = current.preference?.summary.orEmpty(),
+                )
+            }.onSuccess { insight ->
+                runCatching {
+                    repository.saveDietPreference(
+                        summary = insight.preferenceSummary,
+                        manuallyEdited = false,
+                    )
+                }
+                val preference = repository.getDietPreference()
+                _state.update {
+                    it.copy(
+                        dietSummary = (it.dietSummary ?: current).copy(
+                            insight = insight,
+                            preference = preference,
+                            insightLoading = false,
+                            error = null,
+                        ),
+                    )
+                }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        dietSummary = (it.dietSummary ?: current).copy(
+                            insightLoading = false,
+                            error = it.message ?: "生成饮食偏好失败",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveDietPreference(summary: String) {
+        if (summary.isBlank()) {
+            showMessage("偏好内容不能为空")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.saveDietPreference(summary, manuallyEdited = true)
+            }.onSuccess {
+                val preference = repository.getDietPreference()
+                _state.update {
+                    it.copy(
+                        dietSummary = it.dietSummary?.copy(
+                            preference = preference,
+                            error = null,
+                        ),
+                    )
+                }
+                showMessage("饮食偏好已更新")
+            }.onFailure {
+                showMessage(it.message ?: "保存饮食偏好失败")
+            }
+        }
     }
 
     fun selectPreviousDate() {
@@ -601,8 +745,39 @@ class QingChengViewModel(
         }
     }
 
+    fun updateMealPlannerPreferenceText(value: String) {
+        _state.update {
+            it.copy(mealPlanner = it.mealPlanner?.copy(preferenceText = value, error = null))
+        }
+    }
+
+    fun setMealPlannerInventoryOnly(value: Boolean) {
+        _state.update {
+            it.copy(
+                mealPlanner = it.mealPlanner?.copy(
+                    inventoryOnly = value,
+                    options = emptyList(),
+                    selectedOptionId = null,
+                    error = null,
+                ),
+            )
+        }
+    }
+
     fun setMealPlannerType(type: MealType) {
         _state.update { it.copy(mealPlanner = it.mealPlanner?.copy(mealType = type)) }
+    }
+
+    fun selectMealPlanOption(id: String) {
+        _state.update {
+            it.copy(mealPlanner = it.mealPlanner?.copy(selectedOptionId = id))
+        }
+    }
+
+    fun updateMealPlannerRefinement(value: String) {
+        _state.update {
+            it.copy(mealPlanner = it.mealPlanner?.copy(refinementText = value, error = null))
+        }
     }
 
     fun setMealPlannerRecordMeal(record: Boolean) {
@@ -633,24 +808,29 @@ class QingChengViewModel(
         _state.update { it.copy(mealPlanner = planner.copy(loading = true, error = null)) }
         viewModelScope.launch {
             runCatching {
-                openAiClient.generateMealPlan(
+                openAiClient.generateMealPlans(
                     mealType = planner.mealType,
                     remainingCalories = today.remainingCalories,
                     targetCalories = today.targetCalories,
                     weeklyLossKg = profile.weeklyLossKg,
                     inventoryText = planner.inventoryText,
+                    preferenceText = planner.preferenceText,
+                    inventoryOnly = planner.inventoryOnly,
                 )
-            }.onSuccess { suggestion ->
+            }.onSuccess { recommendation ->
                 _state.update {
                     it.copy(
                         mealPlanner = it.mealPlanner?.copy(
                             loading = false,
-                            suggestion = suggestion,
+                            options = recommendation.options,
+                            selectedOptionId = recommendation.options.firstOrNull()?.id,
                             error = null,
+                            assumptions = recommendation.assumptions,
                         ),
                     )
                 }
             }.onFailure {
+                Log.e(LOG_TAG, "Meal plan generation failed", it)
                 _state.update {
                     it.copy(
                         mealPlanner = it.mealPlanner?.copy(
@@ -663,36 +843,119 @@ class QingChengViewModel(
         }
     }
 
+    fun refineMealPlan() {
+        val planner = _state.value.mealPlanner ?: return
+        val profile = _state.value.profile ?: return
+        val today = _state.value.today ?: return
+        val current = planner.options.firstOrNull { it.id == planner.selectedOptionId }
+            ?: planner.options.firstOrNull()
+            ?: return
+        if (planner.refinementText.isBlank()) {
+            _state.update {
+                it.copy(mealPlanner = planner.copy(error = "先写下想怎么调整"))
+            }
+            return
+        }
+        _state.update {
+            it.copy(mealPlanner = planner.copy(refining = true, error = null))
+        }
+        viewModelScope.launch {
+            runCatching {
+                openAiClient.refineMealPlan(
+                    mealType = planner.mealType,
+                    remainingCalories = today.remainingCalories,
+                    targetCalories = today.targetCalories,
+                    weeklyLossKg = profile.weeklyLossKg,
+                    inventoryText = planner.inventoryText,
+                    preferenceText = planner.preferenceText,
+                    inventoryOnly = planner.inventoryOnly,
+                    currentOption = current,
+                    refinement = planner.refinementText,
+                )
+            }.onSuccess { refined ->
+                _state.update { currentState ->
+                    val latest = currentState.mealPlanner ?: return@update currentState
+                    currentState.copy(
+                        mealPlanner = latest.copy(
+                            refining = false,
+                            options = latest.options.map { option ->
+                                if (option.id == current.id) refined else option
+                            },
+                            selectedOptionId = refined.id,
+                            refinementText = "",
+                            error = null,
+                        ),
+                    )
+                }
+                showMessage("已按你的要求调整这套")
+            }.onFailure {
+                val fallback = current.copy(
+                    description = "已保留当前搭配，AI 暂时没有返回结构化调整结果。",
+                )
+                _state.update {
+                    val latest = it.mealPlanner ?: return@update it
+                    it.copy(
+                        mealPlanner = latest.copy(
+                            refining = false,
+                            options = latest.options.map { option ->
+                                if (option.id == current.id) fallback else option
+                            },
+                            selectedOptionId = fallback.id,
+                            refinementText = "",
+                            error = null,
+                        ),
+                    )
+                }
+                showMessage("AI 暂时不可用，已保留当前搭配")
+            }
+        }
+    }
+
     fun confirmMealPlan() {
         val planner = _state.value.mealPlanner ?: return
-        val suggestion = planner.suggestion ?: return
+        val selected = planner.options.firstOrNull { it.id == planner.selectedOptionId }
+            ?: planner.options.firstOrNull()
+            ?: return
         val selectedDate = _state.value.selectedDate
         viewModelScope.launch {
             runCatching {
                 if (planner.recordMeal) {
+                    val items = selected.dishes.mapIndexed { index, dish ->
+                        val ratio = if (selected.calories > 0) {
+                            dish.calories.toDouble() / selected.calories
+                        } else {
+                            0.0
+                        }
+                        MealItemEstimate(
+                            name = dish.name,
+                            amountText = dish.portion,
+                            estimatedGrams = null,
+                            calories = dish.calories,
+                            proteinGrams = selected.proteinGrams * ratio,
+                            carbsGrams = selected.carbsGrams * ratio,
+                            fatGrams = selected.fatGrams * ratio,
+                            confidence = 0.7,
+                        )
+                    }
                     repository.saveMeal(
                         date = selectedDate,
                         mealType = planner.mealType,
-                        rawText = suggestion.description.ifBlank { suggestion.name },
+                        rawText = selected.name,
                         estimate = MealEstimate(
-                            items = listOf(
-                                MealItemEstimate(
-                                    name = suggestion.name,
-                                    amountText = suggestion.description.ifBlank { "AI 配餐" },
-                                    estimatedGrams = null,
-                                    calories = suggestion.calories,
-                                    proteinGrams = suggestion.proteinGrams,
-                                    carbsGrams = suggestion.carbsGrams,
-                                    fatGrams = suggestion.fatGrams,
-                                    confidence = 0.7,
-                                ),
-                            ),
-                            assumptions = suggestion.assumptions,
+                            items = items,
+                            ingredients = selected.ingredients.map {
+                                MealIngredient(
+                                    name = it.name,
+                                    amount = it.amount,
+                                    unit = it.unit,
+                                )
+                            },
+                            assumptions = selected.assumptions,
                         ),
                     )
                 }
                 if (planner.recordMeal && planner.deductInventory) {
-                    repository.deductInventory(suggestion.ingredients)
+                    repository.deductInventory(selected.ingredients)
                 }
             }.onSuccess {
                 _state.update { it.copy(mealPlanner = null) }
@@ -705,7 +968,14 @@ class QingChengViewModel(
     }
 
     fun openMealSheet(type: MealType) {
-        _state.update { it.copy(mealSheet = MealSheetState(mealType = type)) }
+        _state.update {
+            it.copy(
+                mealSheet = MealSheetState(
+                    mealType = type,
+                    ingredients = listOf(MealIngredientDraft()),
+                ),
+            )
+        }
     }
 
     fun openMealEditor(meal: com.qingcheng.app.domain.MealGroup) {
@@ -717,8 +987,20 @@ class QingChengViewModel(
                     rawText = meal.rawText,
                     estimate = MealEstimate(
                         items = meal.items,
+                        ingredients = meal.ingredients,
                     ),
                     editedCalories = meal.calories.toString(),
+                    ingredients = meal.ingredients
+                        .map {
+                            MealIngredientDraft(
+                                name = it.name,
+                                amount = formatIngredientAmount(it.amount),
+                                unit = it.unit,
+                                grams = it.grams?.let(::formatIngredientAmount).orEmpty(),
+                            )
+                        }
+                        .ifEmpty { listOf(MealIngredientDraft()) },
+                    legacyNeedsReview = meal.ingredients.isEmpty(),
                 ),
             )
         }
@@ -734,12 +1016,81 @@ class QingChengViewModel(
         }
     }
 
+    fun addMealIngredient() {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            it.copy(
+                mealSheet = sheet.copy(
+                    ingredients = sheet.ingredients + MealIngredientDraft(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun removeMealIngredient(id: String) {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            it.copy(
+                mealSheet = sheet.copy(
+                    ingredients = sheet.ingredients.filterNot { draft -> draft.id == id },
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun updateMealIngredientName(id: String, value: String) {
+        updateMealIngredientDraft(id) { it.copy(name = value) }
+    }
+
+    fun updateMealIngredientAmount(id: String, value: String) {
+        updateMealIngredientDraft(id) {
+            it.copy(amount = value.filterIndexed { index, char ->
+                char.isDigit() || (char == '.' && index > 0 && value.count { c -> c == '.' } <= 1)
+            })
+        }
+    }
+
+    fun updateMealIngredientUnit(id: String, value: String) {
+        updateMealIngredientDraft(id) { it.copy(unit = value) }
+    }
+
+    fun updateMealIngredientGrams(id: String, value: String) {
+        updateMealIngredientDraft(id) {
+            it.copy(grams = value.filterIndexed { index, char ->
+                char.isDigit() || (char == '.' && index > 0 && value.count { c -> c == '.' } <= 1)
+            })
+        }
+    }
+
+    private fun updateMealIngredientDraft(
+        id: String,
+        transform: (MealIngredientDraft) -> MealIngredientDraft,
+    ) {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            it.copy(
+                mealSheet = sheet.copy(
+                    ingredients = sheet.ingredients.map { draft ->
+                        if (draft.id == id) transform(draft) else draft
+                    },
+                    error = null,
+                ),
+            )
+        }
+    }
+
     fun switchMealToManual() {
         _state.update {
+            val sheet = it.mealSheet ?: return@update it
             it.copy(
-                mealSheet = it.mealSheet?.copy(
+                mealSheet = sheet.copy(
                     manualMode = true,
                     editedCalories = "",
+                    ingredients = sheet.ingredients.ifEmpty {
+                        listOf(MealIngredientDraft())
+                    },
                     error = null,
                 ),
             )
@@ -769,6 +1120,15 @@ class QingChengViewModel(
                                 estimate = estimate,
                                 editedCalories = estimate.totalCalories.toString(),
                                 manualMode = false,
+                                ingredients = estimate.ingredients.map { ingredient ->
+                                    MealIngredientDraft(
+                                        name = ingredient.name,
+                                        amount = formatIngredientAmount(ingredient.amount),
+                                        unit = ingredient.unit,
+                                        grams = ingredient.grams?.let(::formatIngredientAmount).orEmpty(),
+                                    )
+                                },
+                                legacyNeedsReview = false,
                             ),
                         )
                     }
@@ -797,10 +1157,54 @@ class QingChengViewModel(
             _state.update { it.copy(mealSheet = sheet.copy(error = "请输入有效热量")) }
             return
         }
+        val parsedIngredients = sheet.ingredients.map { draft ->
+            val amount = draft.amount.toDoubleOrNull()
+            val grams = draft.grams.toDoubleOrNull()
+            when {
+                draft.name.isBlank() -> {
+                    _state.update {
+                        it.copy(mealSheet = sheet.copy(error = "请补全食材名称"))
+                    }
+                    return
+                }
+
+                amount == null || amount <= 0.0 -> {
+                    _state.update {
+                        it.copy(mealSheet = sheet.copy(error = "食材数量需要大于 0"))
+                    }
+                    return
+                }
+
+                draft.unit.isBlank() -> {
+                    _state.update {
+                        it.copy(mealSheet = sheet.copy(error = "请填写食材单位"))
+                    }
+                    return
+                }
+
+                draft.grams.isNotBlank() && (grams == null || grams <= 0.0) -> {
+                    _state.update {
+                        it.copy(mealSheet = sheet.copy(error = "食材克数需要大于 0，或留空"))
+                    }
+                    return
+                }
+            }
+            MealIngredient(
+                name = draft.name.trim(),
+                amount = amount,
+                unit = draft.unit.trim(),
+                grams = grams,
+            )
+        }
+        if (parsedIngredients.isEmpty()) {
+            _state.update { it.copy(mealSheet = sheet.copy(error = "至少保存一种食材明细")) }
+            return
+        }
         val estimate = when {
-            sheet.manualMode -> manualMealEstimate(sheet.rawText, total)
+            sheet.manualMode -> manualMealEstimate(sheet.rawText, total, parsedIngredients)
             sheet.estimate != null -> scaleMealEstimate(sheet.estimate, total)
-            else -> manualMealEstimate(sheet.rawText, total)
+                .copy(ingredients = parsedIngredients)
+            else -> manualMealEstimate(sheet.rawText, total, parsedIngredients)
         }
         viewModelScope.launch {
             runCatching {
@@ -1557,6 +1961,45 @@ class QingChengViewModel(
         )
     }
 
+    private suspend fun buildDietSummary(rangeDays: Int): DietSummaryUiState {
+        val end = LocalDate.now()
+        val meals = repository.getMeals(end.minusDays(rangeDays.toLong() - 1), end)
+        val completeMeals = meals.filter { it.group.hasIngredientDetails }
+        return DietSummaryUiState(
+            rangeDays = rangeDays,
+            ingredients = aggregateDietIngredients(completeMeals),
+            completeMealCount = completeMeals.size,
+            incompleteMealCount = meals.size - completeMeals.size,
+            preference = repository.getDietPreference(),
+            insight = _state.value.dietSummary?.insight,
+            loading = false,
+        )
+    }
+
+    private fun aggregateDietIngredients(meals: List<MealGroupWithDate>): List<DietIngredientTotal> {
+        val totals = linkedMapOf<String, DietIngredientTotal>()
+        meals.forEach { meal ->
+            meal.group.ingredients.forEach { ingredient ->
+                val name = ingredient.name.trim()
+                val unit = ingredient.unit.trim()
+                if (name.isBlank() || unit.isBlank()) return@forEach
+                val key = "${name.lowercase()}\u0000${unit.lowercase()}"
+                val existing = totals[key]
+                totals[key] = DietIngredientTotal(
+                    name = existing?.name ?: name,
+                    unit = existing?.unit ?: unit,
+                    amount = (existing?.amount ?: 0.0) + ingredient.amount,
+                    grams = (existing?.grams ?: 0.0) + (ingredient.grams ?: 0.0),
+                )
+            }
+        }
+        return totals.values.sortedWith(
+            compareByDescending<DietIngredientTotal> { it.grams }
+                .thenByDescending { it.amount }
+                .thenBy { it.name },
+        )
+    }
+
     private fun applyUpdateResult(result: UpdateCheckResult) {
         _state.update {
             it.copy(
@@ -1571,7 +2014,11 @@ class QingChengViewModel(
         }
     }
 
-    private fun manualMealEstimate(text: String, calories: Int): MealEstimate =
+    private fun manualMealEstimate(
+        text: String,
+        calories: Int,
+        ingredients: List<MealIngredient>,
+    ): MealEstimate =
         MealEstimate(
             items = listOf(
                 MealItemEstimate(
@@ -1585,6 +2032,7 @@ class QingChengViewModel(
                     confidence = 1.0,
                 ),
             ),
+            ingredients = ingredients,
         )
 
     private fun scaleMealEstimate(estimate: MealEstimate, total: Int): MealEstimate {
@@ -1607,6 +2055,9 @@ class QingChengViewModel(
         }
         return estimate.copy(items = items)
     }
+
+    private fun formatIngredientAmount(value: Double): String =
+        if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
 
     private fun exportJson(rows: com.qingcheng.app.data.ExportRows) = buildJsonObject {
         rows.profile?.let { profile ->
@@ -1633,6 +2084,26 @@ class QingChengViewModel(
                     put("mealType", meal.meal.mealType)
                     put("rawText", meal.meal.rawText)
                     put("calories", meal.totalCalories)
+                    put("items", buildJsonArray {
+                        meal.items.forEach { item ->
+                            add(buildJsonObject {
+                                put("name", item.name)
+                                put("amountText", item.amountText)
+                                put("estimatedGrams", item.estimatedGrams)
+                                put("calories", item.calories)
+                            })
+                        }
+                    })
+                    put("ingredients", buildJsonArray {
+                        meal.ingredients.forEach { ingredient ->
+                            add(buildJsonObject {
+                                put("name", ingredient.name)
+                                put("amount", ingredient.amount)
+                                put("unit", ingredient.unit)
+                                put("grams", ingredient.grams)
+                            })
+                        }
+                    })
                 })
             }
         })
@@ -1680,6 +2151,13 @@ class QingChengViewModel(
                 })
             }
         })
+        rows.dietPreference?.let { preference ->
+            put("dietPreference", buildJsonObject {
+                put("summary", preference.summary)
+                put("updatedAt", preference.updatedAt)
+                put("manuallyEdited", preference.manuallyEdited)
+            })
+        }
     }
 
     private fun List<Int>.averageOrZero(): Int =

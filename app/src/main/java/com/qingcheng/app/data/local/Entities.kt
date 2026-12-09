@@ -66,13 +66,45 @@ data class MealItemEntity(
     val confidence: Double,
 )
 
+@Entity(
+    tableName = "meal_ingredients",
+    foreignKeys = [
+        ForeignKey(
+            entity = MealEntryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mealId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("mealId")],
+)
+data class MealIngredientEntity(
+    @PrimaryKey val id: String,
+    val mealId: String,
+    val name: String,
+    val amount: Double,
+    val unit: String,
+    val grams: Double?,
+    val sortOrder: Int,
+)
+
 data class MealWithItems(
     @Embedded val meal: MealEntryEntity,
     @Relation(parentColumn = "id", entityColumn = "mealId")
     val items: List<MealItemEntity>,
+    @Relation(parentColumn = "id", entityColumn = "mealId")
+    val ingredients: List<MealIngredientEntity>,
 ) {
     val totalCalories: Int get() = items.sumOf { it.calories }
 }
+
+@Entity(tableName = "diet_preference")
+data class DietPreferenceEntity(
+    @PrimaryKey val id: Int = 1,
+    val summary: String,
+    val updatedAt: Long,
+    val manuallyEdited: Boolean,
+)
 
 @Entity(
     tableName = "exercise_entries",

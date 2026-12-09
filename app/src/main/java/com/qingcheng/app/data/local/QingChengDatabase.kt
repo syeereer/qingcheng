@@ -13,12 +13,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WeightEntryEntity::class,
         MealEntryEntity::class,
         MealItemEntity::class,
+        MealIngredientEntity::class,
         ExerciseEntryEntity::class,
         HealthDailyEntity::class,
         DailyEnergySettingsEntity::class,
         InventoryItemEntity::class,
+        DietPreferenceEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class QingChengDatabase : RoomDatabase() {
@@ -29,6 +31,7 @@ abstract class QingChengDatabase : RoomDatabase() {
     abstract fun healthDao(): HealthDao
     abstract fun energySettingsDao(): DailyEnergySettingsDao
     abstract fun inventoryDao(): InventoryDao
+    abstract fun dietPreferenceDao(): DietPreferenceDao
     abstract fun maintenanceDao(): MaintenanceDao
 
     companion object {
@@ -38,7 +41,7 @@ abstract class QingChengDatabase : RoomDatabase() {
                 QingChengDatabase::class.java,
                 "qingcheng.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -77,6 +80,39 @@ abstract class QingChengDatabase : RoomDatabase() {
                         amount REAL NOT NULL,
                         unit TEXT NOT NULL,
                         updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS meal_ingredients (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        mealId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        amount REAL NOT NULL,
+                        unit TEXT NOT NULL,
+                        grams REAL,
+                        sortOrder INTEGER NOT NULL,
+                        FOREIGN KEY(mealId) REFERENCES meal_entries(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_meal_ingredients_mealId " +
+                        "ON meal_ingredients(mealId)",
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS diet_preference (
+                        id INTEGER NOT NULL PRIMARY KEY,
+                        summary TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        manuallyEdited INTEGER NOT NULL
                     )
                     """.trimIndent(),
                 )

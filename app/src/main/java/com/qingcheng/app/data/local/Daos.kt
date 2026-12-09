@@ -51,13 +51,21 @@ interface MealDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItems(items: List<MealItemEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertIngredients(ingredients: List<MealIngredientEntity>)
+
     @Query("DELETE FROM meal_entries WHERE id = :id")
     suspend fun deleteMeal(id: String)
 
     @Transaction
-    suspend fun insertWithItems(meal: MealEntryEntity, items: List<MealItemEntity>) {
+    suspend fun insertWithItems(
+        meal: MealEntryEntity,
+        items: List<MealItemEntity>,
+        ingredients: List<MealIngredientEntity>,
+    ) {
         insertMeal(meal)
         insertItems(items)
+        insertIngredients(ingredients)
     }
 }
 
@@ -147,9 +155,21 @@ interface InventoryDao {
 }
 
 @Dao
+interface DietPreferenceDao {
+    @Query("SELECT * FROM diet_preference WHERE id = 1")
+    suspend fun get(): DietPreferenceEntity?
+
+    @Upsert
+    suspend fun upsert(preference: DietPreferenceEntity)
+}
+
+@Dao
 interface MaintenanceDao {
     @Query("DELETE FROM meal_items")
     suspend fun clearMealItems()
+
+    @Query("DELETE FROM meal_ingredients")
+    suspend fun clearMealIngredients()
 
     @Query("DELETE FROM meal_entries")
     suspend fun clearMeals()
@@ -171,4 +191,7 @@ interface MaintenanceDao {
 
     @Query("DELETE FROM inventory_items")
     suspend fun clearInventory()
+
+    @Query("DELETE FROM diet_preference")
+    suspend fun clearDietPreference()
 }

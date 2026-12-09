@@ -67,14 +67,28 @@ data class MealPlanIngredient(
     val unit: String,
 )
 
-data class MealPlanSuggestion(
+data class MealPlanDish(
+    val name: String,
+    val portion: String,
+    val calories: Int,
+)
+
+data class MealPlanOption(
+    val id: String,
     val name: String,
     val description: String,
     val calories: Int,
     val proteinGrams: Double,
     val carbsGrams: Double,
     val fatGrams: Double,
+    val dishes: List<MealPlanDish>,
     val ingredients: List<MealPlanIngredient>,
+    val extras: List<String> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+data class MealPlanRecommendation(
+    val options: List<MealPlanOption>,
     val assumptions: List<String> = emptyList(),
 )
 
@@ -89,8 +103,16 @@ data class MealItemEstimate(
     val confidence: Double,
 )
 
+data class MealIngredient(
+    val name: String,
+    val amount: Double,
+    val unit: String,
+    val grams: Double? = null,
+)
+
 data class MealEstimate(
     val items: List<MealItemEstimate>,
+    val ingredients: List<MealIngredient> = emptyList(),
     val assumptions: List<String> = emptyList(),
     val needsClarification: Boolean = false,
     val question: String? = null,
@@ -176,9 +198,36 @@ data class MealGroup(
     val type: MealType,
     val rawText: String,
     val items: List<MealItemEstimate>,
+    val ingredients: List<MealIngredient> = emptyList(),
 ) {
     val calories: Int get() = items.sumOf { it.calories }
+    val hasIngredientDetails: Boolean get() = ingredients.isNotEmpty()
 }
+
+data class DietIngredientTotal(
+    val name: String,
+    val unit: String,
+    val amount: Double,
+    val grams: Double,
+)
+
+data class DietPreference(
+    val summary: String,
+    val updatedAt: Long,
+    val manuallyEdited: Boolean,
+)
+
+data class HealthySubstitution(
+    val original: String,
+    val replacement: String,
+    val reason: String,
+)
+
+data class DietInsight(
+    val preferenceSummary: String,
+    val substitutions: List<HealthySubstitution>,
+    val assumptions: List<String> = emptyList(),
+)
 
 data class ExerciseRecord(
     val type: String,
