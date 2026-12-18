@@ -42,6 +42,10 @@ prototype/screenshots/
 # Local design and implementation notes
 docs/
 
+# Local development guidance and prototype
+/AGENTS.md
+/prototype/
+
 # Local development workspace
 /开发/
 
