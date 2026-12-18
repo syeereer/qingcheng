@@ -269,7 +269,7 @@ class UpdateManager(
         const val PROGRESS_REPORT_BYTES = 256L * 1024L
         val MANIFEST_URLS = listOf(
             "https://gitee.com/dadikaihua/qingcheng-releases/raw/main/latest.json",
-            "https://raw.githubusercontent.com/syeereer/qingcheng-releases/main/latest.json",
+            "https://raw.githubusercontent.com/syeereer1/qingcheng-releases/main/latest.json",
         )
     }
 }
