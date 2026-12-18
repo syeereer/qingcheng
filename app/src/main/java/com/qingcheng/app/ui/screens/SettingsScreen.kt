@@ -766,7 +766,7 @@ private fun formatDownloadBytes(bytes: Long): String =
     }
 
 private fun updateDescription(state: UpdateUiState): String = when (state) {
-    UpdateUiState.Idle -> "点击检查 Gitee / GitHub 发布版本"
+    UpdateUiState.Idle -> "点击检查 GitHub 发布版本"
     UpdateUiState.Checking -> "正在读取更新清单"
     UpdateUiState.NotPublished -> "当前尚未发布 APK"
     UpdateUiState.UpToDate -> "已经是最新版本"

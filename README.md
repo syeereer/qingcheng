@@ -12,12 +12,14 @@
 
 当前 Android App 已提供可安装版本，并保留可交互 HTML 原型用于后续界面确认。
 
-公开下载与更新仓库：
+源码和正式发布版本统一维护在 GitHub：
 
 ```text
-https://gitee.com/dadikaihua/qingcheng-releases
-https://github.com/syeereer1/qingcheng-releases
+https://github.com/syeereer1/qingcheng
+https://github.com/syeereer1/qingcheng/releases/latest
 ```
+
+App 内更新只读取本仓库根目录的 `latest.json`，安装包仅从 GitHub Release 下载。
 
 ## 原型
 

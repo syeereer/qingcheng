@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "published": true,
+  "versionCode": 7,
+  "versionName": "0.2.2",
+  "minSupportedVersionCode": 1,
+  "publishedAt": "2026-12-18T13:54:07+08:00",
+  "releaseNotes": "更新链路统一迁移到 GitHub，移除 Gitee；源码和正式版合并到同一公开仓库；配餐页自动读取并管理库存，食材图标扩展至 95 个，并显示真实更新下载进度。",
+  "sha256": "ea74005dc8a23359dc3939d8397032c48aeb8533ff9d1e5269a8798335b2c0b9",
+  "apkUrls": [
+    "https://github.com/syeereer1/qingcheng/releases/download/v0.2.2/qingcheng-0.2.2.apk"
+  ]
+}
