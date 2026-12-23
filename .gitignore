@@ -52,3 +52,6 @@ docs/
 # JVM crash and replay artifacts
 hs_err_pid*.log
 replay_pid*.log
+
+# Graphify local code graph and AST cache
+/graphify-out/
