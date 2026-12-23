@@ -112,7 +112,7 @@ private fun QingChengBottomBar(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         destination.label,
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (active) Ink else NavInactive,
                     )

@@ -41,18 +41,18 @@ object QcText {
     )
     val TrendValue = TextStyle(
         fontFamily = DisplayFamily,
-        fontSize = 48.sp,
+        fontSize = 54.sp,
         fontWeight = FontWeight.Normal,
-        lineHeight = 48.sp,
+        lineHeight = 54.sp,
     )
     val MetricValue = TextStyle(
         fontFamily = DisplayFamily,
-        fontSize = 18.sp,
+        fontSize = 20.sp,
         fontWeight = FontWeight.Normal,
     )
     val BigValue = TextStyle(
         fontFamily = DisplayFamily,
-        fontSize = 22.sp,
+        fontSize = 24.sp,
         fontWeight = FontWeight.Normal,
     )
     val TileValue = TextStyle(
@@ -62,41 +62,41 @@ object QcText {
     )
     val WeightValue = TextStyle(
         fontFamily = DisplayFamily,
-        fontSize = 20.sp,
+        fontSize = 22.sp,
         fontWeight = FontWeight.Normal,
         color = Ink,
     )
     val Kicker = TextStyle(
         fontFamily = MonoFamily,
-        fontSize = 9.sp,
+        fontSize = 11.sp,
         color = InkSoft,
     )
     val Unit = TextStyle(
         fontFamily = MonoFamily,
-        fontSize = 10.sp,
+        fontSize = 12.sp,
         color = Ink,
     )
     val TinyMono = TextStyle(
         fontFamily = MonoFamily,
-        fontSize = 7.sp,
+        fontSize = 10.sp,
         color = InkSoft,
     )
     val SectionTitle = TextStyle(
-        fontSize = 14.sp,
+        fontSize = 16.sp,
         fontWeight = FontWeight.Bold,
         color = Ink,
     )
     val RowTitle = TextStyle(
-        fontSize = 12.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
         color = Ink,
     )
     val RowSubtitle = TextStyle(
-        fontSize = 9.sp,
+        fontSize = 12.sp,
         color = InkSoft,
     )
     val Body = TextStyle(
-        fontSize = 11.sp,
+        fontSize = 14.sp,
         color = Ink,
     )
 }

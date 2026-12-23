@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,12 +76,12 @@ fun BrandTopBar(
             }
             Box(
                 Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .border(1.dp, Line, CircleShape)
                     .clickable(onClick = onTrailingClick),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(trailingIcon, contentDescription = trailingDescription, Modifier.size(17.dp), tint = Ink)
+                Icon(trailingIcon, contentDescription = trailingDescription, Modifier.size(20.dp), tint = Ink)
             }
         }
         if (dateLine != null) {
@@ -97,18 +98,21 @@ fun BrandTopBar(
 @Composable
 fun SectionHead(title: String, action: String? = null, onActionClick: () -> Unit = {}) {
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = QcText.SectionTitle)
         if (action != null) {
-            Text(
-                action,
-                fontSize = 10.sp,
-                color = InkSoft,
-                modifier = Modifier.clickable(onClick = onActionClick),
-            )
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(action, fontSize = 14.sp, color = InkSoft)
+            }
         }
     }
 }

@@ -25,21 +25,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backpack
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.DirectionsRun
-import androidx.compose.material.icons.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SoupKitchen
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.NightsStay
-import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestaurantMenu
 import androidx.compose.material.icons.filled.Scale
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WbTwilight
@@ -67,17 +65,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qingcheng.app.data.settings.AppTheme
 import com.qingcheng.app.domain.EnergyBreakdown
 import com.qingcheng.app.domain.EnergyMode
 import com.qingcheng.app.domain.ExerciseCatalog
 import com.qingcheng.app.domain.ExerciseRecord
 import com.qingcheng.app.domain.MealGroup
 import com.qingcheng.app.domain.MealType
-import com.qingcheng.app.data.settings.AppTheme
 import com.qingcheng.app.ui.TodayUiState
 import com.qingcheng.app.ui.components.BrandTopBar
 import com.qingcheng.app.ui.components.ExerciseDetailSheet
 import com.qingcheng.app.ui.components.Hairline
+import com.qingcheng.app.ui.components.MealHistorySheet
+import com.qingcheng.app.ui.components.NutritionSummarySheet
 import com.qingcheng.app.ui.components.SectionHead
 import com.qingcheng.app.ui.components.VerticalHairline
 import com.qingcheng.app.ui.theme.ChartLabel
@@ -102,8 +102,8 @@ import com.qingcheng.app.ui.theme.White
 import com.qingcheng.app.ui.theme.LocalAppTheme
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Locale
-import kotlin.math.absoluteValue
 
 @Composable
 fun TodayScreen(
@@ -133,6 +133,8 @@ fun TodayScreen(
     var weightDialog by remember { mutableStateOf(false) }
     var energyDialog by remember { mutableStateOf(false) }
     var selectedExercise by remember { mutableStateOf<ExerciseRecord?>(null) }
+    var mealHistoryType by remember { mutableStateOf<MealType?>(null) }
+    var nutritionSheetVisible by remember { mutableStateOf(false) }
 
     Column(
         modifier
@@ -157,21 +159,32 @@ fun TodayScreen(
                 onOpenCalendar = onOpenCalendar,
             )
         }
-        EnergyHero(state, accent = if (gameTheme) GameLime else Lime)
-        MetricStrip(state, onEditEnergy = { energyDialog = true })
+        EnergyHero(
+            state = state,
+            accent = if (gameTheme) GameLime else Lime,
+            onEditEnergy = { energyDialog = true },
+        )
         Column(Modifier.padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(18.dp))
-            QuickLogRow(onClick = { onAddMeal(MealType.LUNCH) })
-            Spacer(Modifier.height(8.dp))
-            NextMealCard(onClick = onPlanMeal)
-            Spacer(Modifier.height(25.dp))
+            TodayActionsRow(
+                weightKg = state.weightKg,
+                onLogMeal = { onAddMeal(mealTypeForNow()) },
+                onLogWeight = { weightDialog = true },
+            )
+            Spacer(Modifier.height(24.dp))
             SectionHead(
                 title = "今天吃了什么",
                 action = "查看营养",
-                onActionClick = { onAddMeal(MealType.SNACK) },
+                onActionClick = { nutritionSheetVisible = true },
             )
-            Spacer(Modifier.height(10.dp))
-            MealList(state.meals, onAddMeal, onEditMeal)
+            Spacer(Modifier.height(2.dp))
+            MealList(
+                meals = state.meals,
+                onOpenHistory = { mealHistoryType = it },
+                onAddMeal = onAddMeal,
+            )
+            Spacer(Modifier.height(18.dp))
+            NextMealCard(onClick = onPlanMeal)
             Spacer(Modifier.height(25.dp))
             HealthPanel(
                 state = state,
@@ -189,8 +202,6 @@ fun TodayScreen(
                 exercises = state.exercises,
                 onClick = { selectedExercise = it },
             )
-            Spacer(Modifier.height(16.dp))
-            WeightStrip(state, onClick = { weightDialog = true })
         }
     }
 
@@ -242,6 +253,40 @@ fun TodayScreen(
             onDismiss = { selectedExercise = null },
         )
     }
+    mealHistoryType?.let { type ->
+        MealHistorySheet(
+            mealType = type,
+            date = state.date,
+            meals = state.meals,
+            onEditMeal = { meal ->
+                mealHistoryType = null
+                onEditMeal(meal)
+            },
+            onAddMeal = { selectedType ->
+                mealHistoryType = null
+                onAddMeal(selectedType)
+            },
+            onDismiss = { mealHistoryType = null },
+        )
+    }
+    if (nutritionSheetVisible) {
+        NutritionSummarySheet(
+            date = state.date,
+            consumedCalories = state.consumedCalories,
+            meals = state.meals,
+            onDismiss = { nutritionSheetVisible = false },
+        )
+    }
+}
+
+private fun mealTypeForNow(): MealType {
+    val hour = LocalTime.now().hour
+    return when {
+        hour < 10 -> MealType.BREAKFAST
+        hour < 15 -> MealType.LUNCH
+        hour < 21 -> MealType.DINNER
+        else -> MealType.SNACK
+    }
 }
 
 @Composable
@@ -257,26 +302,26 @@ private fun DateNavigator(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(32.dp).border(1.dp, Line, CircleShape).clickable(onClick = onPrevious),
+            Modifier.size(48.dp).border(1.dp, Line, CircleShape).clickable(onClick = onPrevious),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.ChevronLeft, contentDescription = "前一天", modifier = Modifier.size(15.dp), tint = Ink)
+            Icon(Icons.Filled.ChevronLeft, contentDescription = "前一天", modifier = Modifier.size(20.dp), tint = Ink)
         }
         Row(
             Modifier
                 .weight(1f)
-                .height(32.dp)
+                .height(48.dp)
                 .background(PaperDeep, RoundedCornerShape(9.dp))
                 .clickable(onClick = onOpenCalendar),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                date.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.CHINA)),
-                fontSize = 9.sp,
+                date.format(DateTimeFormatter.ofPattern("M月d日 · EEE", Locale.CHINA)),
+                fontSize = 13.sp,
                 color = Ink,
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 when (date) {
                     LocalDate.now() -> "今天"
@@ -284,15 +329,15 @@ private fun DateNavigator(
                     LocalDate.now().plusDays(1) -> "明天"
                     else -> "已选择"
                 },
-                fontSize = 8.sp,
+                fontSize = 11.sp,
                 color = InkSoft,
             )
         }
         Box(
-            Modifier.size(32.dp).border(1.dp, Line, CircleShape).clickable(onClick = onNext),
+            Modifier.size(48.dp).border(1.dp, Line, CircleShape).clickable(onClick = onNext),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.ChevronRight, contentDescription = "后一天", modifier = Modifier.size(15.dp), tint = Ink)
+            Icon(Icons.Filled.ChevronRight, contentDescription = "后一天", modifier = Modifier.size(20.dp), tint = Ink)
         }
     }
 }
@@ -302,78 +347,129 @@ private fun NextMealCard(onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
+            .heightIn(min = 68.dp)
             .background(White, RoundedCornerShape(8.dp))
             .border(1.dp, Line, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
+            .padding(horizontal = 13.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.SoupKitchen, contentDescription = null, modifier = Modifier.size(28.dp), tint = Ink)
+        Box(
+            Modifier.size(38.dp).background(Lime, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.SoupKitchen, contentDescription = null, modifier = Modifier.size(19.dp), tint = Ink)
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("下一餐 · 用现有食材烹饪", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text("结合冰箱库存和今天剩余热量", fontSize = 10.sp, color = InkSoft)
+            Text("下一餐 · 用现有食材烹饪", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text("结合冰箱库存和今天剩余热量", fontSize = 12.sp, color = InkSoft)
         }
-        Text("AI", fontSize = 8.sp, color = InkSoft)
+        Box(
+            Modifier
+                .background(White.copy(alpha = 0.68f), RoundedCornerShape(999.dp))
+                .border(1.dp, Ink.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 7.dp, vertical = 4.dp),
+        ) {
+            Text("AI", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = InkSoft)
+        }
     }
 }
 
 @Composable
-private fun EnergyHero(state: TodayUiState, accent: Color) {
+private fun EnergyHero(
+    state: TodayUiState,
+    accent: Color,
+    onEditEnergy: () -> Unit,
+) {
+    var showDetails by remember { mutableStateOf(false) }
+    val isOver = state.consumedCalories > state.targetCalories
+    val displayedCalories = if (isOver) {
+        state.consumedCalories - state.targetCalories
+    } else {
+        state.remainingCalories
+    }
     val progress = if (state.targetCalories <= 0) {
         0f
     } else {
         (state.consumedCalories.toFloat() / state.targetCalories).coerceIn(0f, 1f)
     }
-    Box(
+    Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 166.dp)
             .clip(RoundedCornerShape(0.dp))
             .background(accent),
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(
-                color = HeroRing,
-                radius = 77.dp.toPx(),
-                center = Offset(size.width - 40.dp.toPx(), size.height + 26.dp.toPx()),
-                style = Stroke(width = 1.dp.toPx()),
-            )
-        }
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .heightIn(min = 166.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("今天还能摄入", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        state.remainingCalories.toString(),
-                        style = QcText.HeroNumber,
-                        color = Ink,
-                    )
-                    Spacer(Modifier.width(7.dp))
-                    Text("kcal", style = QcText.Unit, modifier = Modifier.padding(bottom = 10.dp))
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "建议 ${state.targetCalories} · 已摄入 ${state.consumedCalories}",
-                    fontSize = 11.sp,
-                    color = InkSubline,
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(
+                    color = HeroRing,
+                    radius = 77.dp.toPx(),
+                    center = Offset(size.width - 40.dp.toPx(), size.height + 26.dp.toPx()),
+                    style = Stroke(width = 1.dp.toPx()),
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            ProgressRing(progress)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (isOver) "已超过目标" else "今天还能摄入",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isOver) Color(0xFF8C321F) else Ink,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            displayedCalories.toString(),
+                            style = QcText.HeroNumber,
+                            color = Ink,
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text("kcal", style = QcText.Unit, modifier = Modifier.padding(bottom = 10.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "建议 ${state.targetCalories} · 已摄入 ${state.consumedCalories}",
+                        fontSize = 13.sp,
+                        color = InkSubline,
+                    )
+                    Row(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable { showDetails = !showDetails },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("能量构成", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            if (showDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (showDetails) "收起能量构成" else "展开能量构成",
+                            modifier = Modifier.size(18.dp),
+                            tint = Ink,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                ProgressRing(progress, isOver = isOver)
+            }
+        }
+        if (showDetails) {
+            MetricStrip(state, onEditEnergy = onEditEnergy)
         }
     }
 }
 
 @Composable
-private fun ProgressRing(percent: Float, modifier: Modifier = Modifier) {
+private fun ProgressRing(percent: Float, modifier: Modifier = Modifier, isOver: Boolean = false) {
     Box(modifier.size(106.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val stroke = 9.dp.toPx()
@@ -384,7 +480,7 @@ private fun ProgressRing(percent: Float, modifier: Modifier = Modifier) {
                 style = Stroke(width = stroke),
             )
             drawArc(
-                color = Ink,
+                color = if (isOver) Tomato else Ink,
                 startAngle = -90f,
                 sweepAngle = 360f * percent,
                 useCenter = false,
@@ -396,7 +492,7 @@ private fun ProgressRing(percent: Float, modifier: Modifier = Modifier) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${(percent * 100).toInt()}%", style = QcText.RingValue, color = Ink)
-            Text("今日进度", fontSize = 8.sp, color = InkSoft)
+            Text("今日进度", fontSize = 10.sp, color = InkSoft)
         }
     }
 }
@@ -415,11 +511,12 @@ private fun MetricStrip(state: TodayUiState, onEditEnergy: () -> Unit) {
         Row(
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clickable(onClick = onEditEnergy)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Tune, contentDescription = null, Modifier.size(14.dp), tint = InkSoft)
+            Icon(Icons.Filled.Tune, contentDescription = null, Modifier.size(16.dp), tint = InkSoft)
             Spacer(Modifier.width(7.dp))
             Text(
                 if (state.energy.mode == EnergyMode.AUTO_ADJUSTED) {
@@ -427,12 +524,12 @@ private fun MetricStrip(state: TodayUiState, onEditEnergy: () -> Unit) {
                 } else {
                     "手动覆盖 ${state.energy.finalTotalKcal} kcal"
                 },
-                fontSize = 9.sp,
+                fontSize = 13.sp,
                 color = InkSoft,
                 modifier = Modifier.weight(1f),
             )
-            Text("调整", fontSize = 9.sp, color = Ink)
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(14.dp), tint = Ink)
+            Text("调整", fontSize = 13.sp, color = Ink)
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(16.dp), tint = Ink)
         }
         Hairline()
     }
@@ -446,44 +543,90 @@ private fun MetricCell(label: String, value: String, modifier: Modifier = Modifi
         modifier.padding(top = 15.dp, bottom = 14.dp, start = 4.dp, end = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(label, fontSize = 9.sp, color = InkSoft)
+        Text(label, fontSize = 12.sp, color = InkSoft)
         Spacer(Modifier.height(4.dp))
         Text(value, style = QcText.MetricValue, color = Ink)
     }
 }
 
 @Composable
-private fun QuickLogRow(onClick: () -> Unit) {
+private fun TodayActionsRow(
+    weightKg: Double,
+    onLogMeal: () -> Unit,
+    onLogWeight: () -> Unit,
+) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 58.dp)
-            .background(White, RoundedCornerShape(8.dp))
-            .border(1.dp, Ink, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            Modifier.size(34.dp).background(Tomato, CircleShape),
-            contentAlignment = Alignment.Center,
+        Row(
+            Modifier
+                .weight(1.12f)
+                .heightIn(min = 76.dp)
+                .background(White, RoundedCornerShape(8.dp))
+                .border(1.dp, Ink, RoundedCornerShape(8.dp))
+                .clickable(onClick = onLogMeal)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, Modifier.size(17.dp), tint = White)
+            Box(
+                Modifier.size(38.dp).background(Tomato, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.RestaurantMenu,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = White,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("记一餐", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "输入吃了什么",
+                    fontSize = 11.sp,
+                    color = InkSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("一句话记一餐", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                "例如：午饭两碗米饭、一份番茄炒蛋",
-                fontSize = 10.sp,
-                color = InkSoft,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(
+            Modifier
+                .weight(0.88f)
+                .heightIn(min = 76.dp)
+                .background(White, RoundedCornerShape(8.dp))
+                .border(1.dp, Line, RoundedCornerShape(8.dp))
+                .clickable(onClick = onLogWeight)
+                .padding(horizontal = 11.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(38.dp).background(SkyTint, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.MonitorWeight,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                    tint = Sky,
+                )
+            }
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text("记体重", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "%.1f kg".format(Locale.CHINA, weightKg),
+                    fontSize = 11.sp,
+                    color = InkSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        Icon(Icons.Filled.NorthEast, contentDescription = null, Modifier.size(16.dp), tint = Ink)
     }
 }
 
@@ -501,69 +644,81 @@ private val mealVisuals = mapOf(
 @Composable
 private fun MealList(
     meals: List<MealGroup>,
+    onOpenHistory: (MealType) -> Unit,
     onAddMeal: (MealType) -> Unit,
-    onEditMeal: (MealGroup) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Hairline(color = Ink)
         MealType.entries.forEach { type ->
             val groups = meals.filter { it.type == type }
-            val description = groups
-                .flatMap { it.items }
-                .joinToString(" · ") { it.name }
-                .ifBlank { "还没有记录" }
+            val firstGroup = groups.firstOrNull()
+            val description = when {
+                firstGroup == null -> "还没有记录"
+                groups.size > 1 -> {
+                    val firstName = firstGroup.items.firstOrNull()?.name
+                        ?: firstGroup.rawText.ifBlank { "已记录" }
+                    "$firstName 等 ${groups.size} 条"
+                }
+
+                else -> firstGroup.items.joinToString(" · ") { it.name }
+                    .ifBlank { firstGroup.rawText }
+                    .ifBlank { "已记录" }
+            }
             val calories = groups.sumOf { it.calories }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 10.dp),
+                Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(32.dp).background(PaperDeep, CircleShape),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 64.dp)
+                        .clickable { onOpenHistory(type) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        mealVisuals.getValue(type).icon,
-                        contentDescription = null,
-                        Modifier.size(15.dp),
-                        tint = Ink,
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(type.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        description,
-                        fontSize = 9.sp,
-                        color = InkSoft,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(calories.toString(), style = QcText.MetricValue, color = Ink)
-                Spacer(Modifier.width(4.dp))
-                Text("KCAL", fontSize = 7.sp, color = InkSoft)
-                Spacer(Modifier.width(10.dp))
-                if (groups.isNotEmpty()) {
                     Box(
-                        Modifier
-                            .size(25.dp)
-                            .border(1.dp, Line, CircleShape)
-                            .clickable { onEditMeal(groups.first()) },
+                        Modifier.size(40.dp).background(PaperDeep, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Edit, contentDescription = "修改${type.label}", Modifier.size(12.dp), tint = Ink)
+                        Icon(
+                            mealVisuals.getValue(type).icon,
+                            contentDescription = null,
+                            Modifier.size(19.dp),
+                            tint = Ink,
+                        )
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(type.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            description,
+                            fontSize = 12.sp,
+                            color = InkSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            calories.toString(),
+                            style = QcText.MetricValue.copy(fontSize = 21.sp),
+                            color = Ink,
+                        )
+                        Text("KCAL", fontSize = 10.sp, color = InkSoft)
+                    }
                 }
+                Spacer(Modifier.width(4.dp))
                 Box(
                     Modifier
-                        .size(25.dp)
+                        .size(48.dp)
                         .border(1.dp, Line, CircleShape)
                         .clickable { onAddMeal(type) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = "添加${type.label}", Modifier.size(13.dp), tint = Ink)
+                    Icon(Icons.Filled.Add, contentDescription = "添加${type.label}", Modifier.size(18.dp), tint = Ink)
                 }
             }
             Hairline()
@@ -605,25 +760,27 @@ private fun HealthPanel(
             ) {
                 Text("活动与消耗", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = White)
                 Row(
-                    Modifier.clickable {
-                        if (granted) onSync() else onRequestPermission()
-                    },
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            if (granted) onSync() else onRequestPermission()
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Filled.Refresh,
                         contentDescription = null,
-                        Modifier.size(13.dp),
+                        Modifier.size(16.dp),
                         tint = Lime,
                     )
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         when {
                             syncing -> "同步中"
                             granted -> "同步"
                             else -> "连接步数"
                         },
-                        fontSize = 9.sp,
+                        fontSize = 12.sp,
                         color = Lime,
                     )
                 }
@@ -640,82 +797,90 @@ private fun HealthPanel(
                 Spacer(Modifier.height(9.dp))
                 Text(
                     "原始步数 ${state.importedSteps}，已手动调整",
-                    fontSize = 8.sp,
+                    fontSize = 11.sp,
                     color = OnInk58,
                 )
             }
             if (!granted) {
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "只读取手机步数，不读取其他健康数据",
-                        fontSize = 8.sp,
+                        fontSize = 11.sp,
                         color = OnInk58,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        "去授权",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Lime,
-                        modifier = Modifier.clickable(onClick = onRequestPermission),
-                    )
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = onRequestPermission)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("去授权", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Lime)
+                    }
                 }
             }
             if (granted && !backgroundGranted) {
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("后台读取未开启", fontSize = 8.sp, color = OnInk58)
-                    Text(
-                        "重新授权",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Lime,
-                        modifier = Modifier.clickable(onClick = onRequestPermission),
-                    )
+                    Text("后台读取未开启", fontSize = 11.sp, color = OnInk58, modifier = Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = onRequestPermission)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("重新授权", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Lime)
+                    }
                 }
             }
             if (granted && state.effectiveSteps == 0 && state.stepOverride == null) {
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "未收到系统健康应用步数",
-                        fontSize = 8.sp,
+                        fontSize = 11.sp,
                         color = OnInk58,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        "去开启同步",
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Lime,
-                        modifier = Modifier.clickable(onClick = onOpenHealthSyncSettings),
-                    )
+                    Box(
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(onClick = onOpenHealthSyncSettings)
+                            .padding(horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("去开启同步", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Lime)
+                    }
                 }
             }
             Spacer(Modifier.height(13.dp))
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 35.dp)
+                    .heightIn(min = 48.dp)
                     .background(OnInk16, RoundedCornerShape(7.dp))
                     .clickable(onClick = onAddExercise),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.DirectionsRun, contentDescription = null, Modifier.size(14.dp), tint = White)
+                Icon(Icons.Filled.DirectionsRun, contentDescription = null, Modifier.size(16.dp), tint = White)
                 Spacer(Modifier.width(7.dp))
-                Text("记录运动", fontSize = 10.sp, color = White)
+                Text("记录运动", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = White)
             }
         }
     }
@@ -732,10 +897,10 @@ private fun ExerciseLogList(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("运动明细", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text("运动明细", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
             Text(
                 "${exercises.size} 条",
-                fontSize = 8.sp,
+                fontSize = 12.sp,
                 color = InkSoft,
             )
         }
@@ -743,7 +908,7 @@ private fun ExerciseLogList(
         if (exercises.isEmpty()) {
             Text(
                 "今天还没有运动记录",
-                fontSize = 9.sp,
+                fontSize = 12.sp,
                 color = InkSoft,
                 modifier = Modifier.padding(vertical = 15.dp),
             )
@@ -753,34 +918,34 @@ private fun ExerciseLogList(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 54.dp)
+                        .heightIn(min = 60.dp)
                         .clickable { onClick(exercise) }
                         .padding(vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.size(29.dp).background(PaperDeep, CircleShape),
+                        Modifier.size(36.dp).background(PaperDeep, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Filled.DirectionsRun,
                             contentDescription = null,
-                            Modifier.size(14.dp),
+                            Modifier.size(18.dp),
                             tint = Ink,
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             exercise.type,
-                            fontSize = 10.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = Ink,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             ExerciseCatalog.metricSummary(exercise.metrics),
-                            fontSize = 8.sp,
+                            fontSize = 12.sp,
                             color = InkSoft,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -788,12 +953,12 @@ private fun ExerciseLogList(
                     }
                     Text("${exercise.calories}", style = QcText.MetricValue, color = Ink)
                     Spacer(Modifier.width(3.dp))
-                    Text("kcal", fontSize = 7.sp, color = InkSoft)
+                    Text("kcal", fontSize = 10.sp, color = InkSoft)
                     Spacer(Modifier.width(5.dp))
                     Icon(
                         Icons.Filled.ChevronRight,
                         contentDescription = null,
-                        Modifier.size(14.dp),
+                        Modifier.size(16.dp),
                         tint = ChartLabel,
                     )
                 }
@@ -818,46 +983,7 @@ private fun HealthStat(
     ) {
         Text(value, style = QcText.BigValue, color = White)
         Spacer(Modifier.height(3.dp))
-        Text(label, fontSize = 8.sp, color = OnInk58)
-    }
-}
-
-@Composable
-private fun WeightStrip(state: TodayUiState, onClick: () -> Unit) {
-    val change = state.weightChangeKg
-    Column(Modifier.fillMaxWidth()) {
-        Hairline()
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 13.dp).clickable(onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(33.dp).background(SkyTint, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.MonitorWeight, contentDescription = null, Modifier.size(16.dp), tint = Sky)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("最近体重", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    when {
-                        change < 0 -> "近 7 天下降 ${"%.1f".format(change.absoluteValue)} kg"
-                        change > 0 -> "近 7 天上升 ${"%.1f".format(change)} kg"
-                        else -> "目标 ${state.targetWeightKg} kg"
-                    },
-                    fontSize = 9.sp,
-                    color = InkSoft,
-                )
-            }
-            Text("%.1f".format(Locale.CHINA, state.weightKg), style = QcText.WeightValue)
-            Spacer(Modifier.width(3.dp))
-            Text("kg", fontSize = 9.sp, color = InkSoft)
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, Modifier.size(15.dp), tint = ChartLabel)
-        }
-        Hairline()
+        Text(label, fontSize = 11.sp, color = OnInk58)
     }
 }
 
@@ -957,8 +1083,8 @@ private fun EnergyDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "自动计算：基础代谢 ${energy.bmrKcal} + 步数 ${energy.stepKcal} + 运动 ${energy.exerciseKcal} = ${energy.autoTotalKcal}",
-                    fontSize = 11.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
                     color = InkSoft,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -967,13 +1093,13 @@ private fun EnergyDialog(
                         Box(
                             Modifier
                                 .weight(1f)
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 48.dp)
                                 .background(if (selected) Ink else White, RoundedCornerShape(8.dp))
                                 .border(1.dp, if (selected) Ink else Line, RoundedCornerShape(8.dp))
                                 .clickable { mode = option },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(option.label, fontSize = 9.sp, color = if (selected) White else Ink)
+                            Text(option.label, fontSize = 13.sp, color = if (selected) White else Ink)
                         }
                     }
                 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -85,6 +88,7 @@ fun TrendsScreen(
     modifier: Modifier = Modifier,
 ) {
     var showWeightChart by remember { mutableStateOf(false) }
+    var showForecast by remember { mutableStateOf(false) }
     Column(
         modifier
             .fillMaxSize()
@@ -119,7 +123,12 @@ fun TrendsScreen(
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             TrendHero(state)
             Spacer(Modifier.height(20.dp))
-            WeightPanel(state, onExpand = { showWeightChart = true })
+            WeightPanel(
+                state = state,
+                showForecast = showForecast,
+                onToggleForecast = { showForecast = !showForecast },
+                onExpand = { showWeightChart = true },
+            )
             Spacer(Modifier.height(18.dp))
             IntakePanel(state)
             Spacer(Modifier.height(18.dp))
@@ -140,16 +149,38 @@ fun TrendsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("体重趋势", style = QcText.ScreenTitle, color = Ink)
-                        TextButton(onClick = { showWeightChart = false }) { Text("关闭") }
+                        Column(Modifier.weight(1f)) {
+                            Text("实测体重", style = QcText.ScreenTitle, color = Ink)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "近 ${state.rangeDays} 天称重记录",
+                                fontSize = 12.sp,
+                                color = InkSoft,
+                            )
+                        }
+                        TextButton(
+                            onClick = { showWeightChart = false },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("关闭", fontSize = 14.sp, color = InkSoft)
+                        }
                     }
-                    WeightLegend(state)
-                    Spacer(Modifier.height(14.dp))
+                    WeightLegend(state, showForecast = showForecast)
+                    Spacer(Modifier.height(10.dp))
                     WeightChartCanvas(
                         state = state,
+                        showForecast = showForecast,
                         modifier = Modifier.fillMaxWidth().aspectRatio(1.45f),
                     )
-                    ForecastNote(state)
+                    Spacer(Modifier.height(8.dp))
+                    ForecastToggleButton(
+                        showForecast = showForecast,
+                        onToggle = { showForecast = !showForecast },
+                    )
+                    if (showForecast) {
+                        Spacer(Modifier.height(10.dp))
+                        ForecastPanel(state)
+                    }
                 }
             }
         }
@@ -168,18 +199,18 @@ private fun RangeSwitch(selected: Int, onSelect: (Int) -> Unit) {
             val active = selected == days
             Box(
                 Modifier
-                    .height(24.dp)
+                    .height(48.dp)
                     .background(
                         color = if (active) Ink else Color.Transparent,
                         shape = RoundedCornerShape(5.dp),
                     )
                     .clickable { onSelect(days) }
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     "近 $days 天",
-                    fontSize = 9.sp,
+                    fontSize = 13.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (active) White else InkSoft,
                 )
@@ -191,34 +222,79 @@ private fun RangeSwitch(selected: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun TrendHero(state: TrendsUiState) {
     val change = state.weightChangeKg
+    val hasEnoughRecords = state.weights.size >= 2
+    val isFlat = hasEnoughRecords && change.absoluteValue < 0.05
+    val latestDate = state.latestWeightDate?.format(DateTimeFormatter.ofPattern("M月d日"))
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("当前体重", fontSize = 10.sp, color = InkSoft)
+            Text(
+                if (hasEnoughRecords) "近 ${state.rangeDays} 天变化" else "记录不足",
+                fontSize = 14.sp,
+                color = InkSoft,
+            )
             Text(
                 when {
-                    change < 0 -> "较 ${state.rangeDays} 天前 -${"%.1f".format(change.absoluteValue)} kg"
-                    change > 0 -> "较 ${state.rangeDays} 天前 +${"%.1f".format(change)} kg"
-                    else -> "暂无足够体重记录"
+                    !hasEnoughRecords -> "记录 ${state.weights.size} 次"
+                    isFlat -> "保持稳定 · 记录 ${state.weights.size} 次"
+                    else -> "记录 ${state.weights.size} 次"
                 },
-                fontSize = 10.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (change <= 0) LimeDeep else Tomato,
+                color = when {
+                    !hasEnoughRecords -> InkSoft
+                    isFlat || change < 0 -> LimeDeep
+                    else -> Tomato
+                },
             )
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("%.1f".format(Locale.CHINA, state.latestWeightKg), style = QcText.TrendValue, color = Ink)
-            Spacer(Modifier.width(6.dp))
-            Text("KG", style = QcText.Unit, color = InkSoft, modifier = Modifier.padding(bottom = 8.dp))
+            Text(
+                when {
+                    !hasEnoughRecords -> "暂无"
+                    isFlat -> "0.0"
+                    else -> formatWeightChange(change)
+                },
+                style = if (hasEnoughRecords) {
+                    QcText.TrendValue
+                } else {
+                    QcText.TrendValue.copy(fontSize = 38.sp, lineHeight = 38.sp)
+                },
+                color = Ink,
+            )
+            if (hasEnoughRecords) {
+                Spacer(Modifier.width(8.dp))
+                Text("KG", style = QcText.Unit, color = InkSoft, modifier = Modifier.padding(bottom = 8.dp))
+            }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (!hasEnoughRecords) {
+                "至少再称 1 次才能看出变化"
+            } else {
+                "当前体重 ${"%.1f".format(Locale.CHINA, state.latestWeightKg)} kg" +
+                    (latestDate?.let { " · $it 称重" } ?: "")
+            },
+            fontSize = 13.sp,
+            color = InkSoft,
+        )
     }
 }
 
+private fun formatWeightChange(value: Double): String =
+    if (value < 0) "−${"%.1f".format(Locale.CHINA, value.absoluteValue)}" else "+${"%.1f".format(Locale.CHINA, value)}"
+
 @Composable
-private fun WeightPanel(state: TrendsUiState, onExpand: () -> Unit) {
+private fun WeightPanel(
+    state: TrendsUiState,
+    showForecast: Boolean,
+    onToggleForecast: () -> Unit,
+    onExpand: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -231,31 +307,46 @@ private fun WeightPanel(state: TrendsUiState, onExpand: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("体重趋势", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
-            TextButton(onClick = onExpand) { Text("放大", fontSize = 9.sp, color = InkSoft) }
+            Text("实测体重", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+            TextButton(
+                onClick = onExpand,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("放大", fontSize = 13.sp, color = InkSoft)
+            }
         }
-        WeightLegend(state)
+        WeightLegend(state, showForecast = showForecast)
         Spacer(Modifier.height(8.dp))
         if (state.weights.isEmpty()) {
             EmptyChart("记录体重后会显示曲线")
         } else {
             WeightChartCanvas(
                 state = state,
+                showForecast = showForecast,
                 modifier = Modifier.fillMaxWidth().aspectRatio(340f / 150f).clickable(onClick = onExpand),
             )
+        }
+        Spacer(Modifier.height(8.dp))
+        ForecastToggleButton(
+            showForecast = showForecast,
+            onToggle = onToggleForecast,
+        )
+        if (showForecast) {
             Spacer(Modifier.height(8.dp))
-            ForecastNote(state)
+            ForecastPanel(state)
         }
     }
 }
 
 @Composable
-private fun WeightLegend(state: TrendsUiState) {
+private fun WeightLegend(state: TrendsUiState, showForecast: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        LegendLine(Sky, "实际", dashed = false)
-        LegendLine(LimeDeep, "按计划", dashed = true)
-        if (state.deficitWeightProjection.isNotEmpty()) {
-            LegendLine(Tomato, "按热量缺口", dashed = true)
+        LegendLine(Sky, "实测", dashed = false)
+        if (showForecast) {
+            LegendLine(LimeDeep, "按计划", dashed = true)
+            if (state.deficitWeightProjection.isNotEmpty()) {
+                LegendLine(Tomato, "按热量缺口", dashed = true)
+            }
         }
     }
 }
@@ -273,13 +364,14 @@ private fun LegendLine(color: Color, text: String, dashed: Boolean) {
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text(text, fontSize = 7.sp, color = InkSoft)
+        Text(text, fontSize = 11.sp, color = InkSoft)
     }
 }
 
 @Composable
 private fun WeightChartCanvas(
     state: TrendsUiState,
+    showForecast: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
@@ -287,10 +379,12 @@ private fun WeightChartCanvas(
         val today = state.days.last().date
         val start = state.days.first().date
         val historyDays = ChronoUnit.DAYS.between(start, today).coerceAtLeast(1)
-        val todayX = size.width * 0.68f
+        val chartLeft = 4.dp.toPx()
+        val todayX = if (showForecast) size.width * 0.68f else size.width - chartLeft
         fun xFor(date: java.time.LocalDate): Float {
             return if (date <= today) {
-                ChronoUnit.DAYS.between(start, date).toFloat() / historyDays * todayX
+                chartLeft +
+                    ChronoUnit.DAYS.between(start, date).toFloat() / historyDays * (todayX - chartLeft)
             } else {
                 todayX + ChronoUnit.DAYS.between(today, date).toFloat() / 7f * (size.width - todayX)
             }
@@ -304,22 +398,28 @@ private fun WeightChartCanvas(
                 strokeWidth = 1f,
             )
         }
-        drawRect(
-            color = PaperDeep.copy(alpha = 0.7f),
-            topLeft = Offset(todayX, 0f),
-            size = Size(size.width - todayX, size.height),
-        )
-        drawLine(
-            color = Line,
-            start = Offset(todayX, 0f),
-            end = Offset(todayX, size.height * 0.9f),
-            strokeWidth = 1.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)),
-        )
+        if (showForecast) {
+            drawRect(
+                color = PaperDeep.copy(alpha = 0.7f),
+                topLeft = Offset(todayX, 0f),
+                size = Size(size.width - todayX, size.height),
+            )
+            drawLine(
+                color = Line,
+                start = Offset(todayX, 0f),
+                end = Offset(todayX, size.height * 0.9f),
+                strokeWidth = 1.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f)),
+            )
+        }
 
         val allWeights = state.weights.map { it.weightKg } +
-            state.plannedWeightProjection.map { it.weightKg } +
-            state.deficitWeightProjection.map { it.weightKg }
+            if (showForecast) {
+                state.plannedWeightProjection.map { it.weightKg } +
+                    state.deficitWeightProjection.map { it.weightKg }
+            } else {
+                emptyList()
+            }
         val minWeight = allWeights.minOrNull() ?: return@Canvas
         val maxWeight = allWeights.maxOrNull() ?: return@Canvas
         val range = max(1.0, maxWeight - minWeight)
@@ -370,27 +470,109 @@ private fun WeightChartCanvas(
             offsets.lastOrNull()?.let { drawCircle(White, 3.5.dp.toPx(), it); drawCircle(color, 3.5.dp.toPx(), it, style = Stroke(2.dp.toPx())) }
         }
 
-        drawProjection(state.plannedWeightProjection, LimeDeep, floatArrayOf(9f, 7f))
-        drawProjection(state.deficitWeightProjection, Tomato, floatArrayOf(6f, 6f))
+        if (showForecast) {
+            drawProjection(state.plannedWeightProjection, LimeDeep, floatArrayOf(9f, 7f))
+            drawProjection(state.deficitWeightProjection, Tomato, floatArrayOf(6f, 6f))
+        }
 
         val labelStyle = androidx.compose.ui.text.TextStyle(
             fontFamily = MonoFamily,
-            fontSize = 7.sp,
+            fontSize = 10.sp,
             color = ChartLabel,
         )
-        listOf(
-            start.format(DateTimeFormatter.ofPattern("M.d")),
-            "今天",
-            today.plusDays(7).format(DateTimeFormatter.ofPattern("M.d")),
-        ).forEachIndexed { index, label ->
+        val labelTexts = if (showForecast) {
+            listOf(
+                start.format(DateTimeFormatter.ofPattern("M.d")),
+                "今天",
+                today.plusDays(7).format(DateTimeFormatter.ofPattern("M.d")),
+            )
+        } else {
+            listOf(
+                start.format(DateTimeFormatter.ofPattern("M.d")),
+                "今天",
+            )
+        }
+        labelTexts.forEachIndexed { index, label ->
             val layout = measurer.measure(label, labelStyle)
             val x = when (index) {
                 0 -> 0f
-                1 -> todayX
-                else -> size.width - layout.size.width
+                else -> if (showForecast && index == 1) {
+                    todayX - layout.size.width / 2f
+                } else {
+                    size.width - layout.size.width
+                }
             }
             drawText(layout, topLeft = Offset(x, size.height - layout.size.height))
         }
+    }
+}
+
+@Composable
+private fun ForecastToggleButton(
+    showForecast: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        Modifier
+            .heightIn(min = 48.dp)
+            .background(White, RoundedCornerShape(24.dp))
+            .border(1.dp, Line, RoundedCornerShape(24.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (showForecast) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = InkSoft,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (showForecast) "收起未来 7 天预测" else "查看未来 7 天预测",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = InkSoft,
+        )
+    }
+}
+
+@Composable
+private fun ForecastPanel(state: TrendsUiState) {
+    val planChange = state.plannedWeightProjection.lastOrNull()?.weightKg
+        ?.let { it - state.latestWeightKg }
+    val deficitChange = state.deficitWeightProjection.lastOrNull()?.weightKg
+        ?.let { it - state.latestWeightKg }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Paper, RoundedCornerShape(8.dp))
+            .border(1.dp, Line, RoundedCornerShape(8.dp))
+            .padding(12.dp),
+    ) {
+        ForecastRow("按当前减重计划", signedKg(planChange))
+        ForecastRow("按前 30 天平均热量缺口", signedKg(deficitChange))
+        Spacer(Modifier.height(4.dp))
+        ForecastNote(state)
+    }
+}
+
+@Composable
+private fun ForecastRow(label: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 13.sp, color = InkSoft)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value,
+            style = QcText.MetricValue.copy(fontSize = 20.sp),
+            color = Ink,
+        )
     }
 }
 
@@ -407,15 +589,18 @@ private fun ForecastNote(state: TrendsUiState) {
     }
     Text(
         text,
-        fontSize = 8.sp,
-        lineHeight = 13.sp,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
         color = InkSoft,
         modifier = Modifier.fillMaxWidth().background(PaperDeep, RoundedCornerShape(8.dp)).padding(9.dp),
     )
 }
 
-private fun signedKg(value: Double?): String =
-    if (value == null) "无法估算" else if (value > 0) "+%.1f kg".format(value) else "%.1f kg".format(value)
+private fun signedKg(value: Double?): String = when {
+    value == null -> "无法估算"
+    value.absoluteValue < 0.05 -> "0.0 kg"
+    else -> "${formatWeightChange(value)} kg"
+}
 
 private fun smoothPath(points: List<Offset>): Path {
     val path = Path()
@@ -438,7 +623,7 @@ private fun EmptyChart(text: String) {
         Modifier.fillMaxWidth().height(126.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, fontSize = 10.sp, color = InkSoft)
+        Text(text, fontSize = 12.sp, color = InkSoft)
     }
 }
 
@@ -461,15 +646,15 @@ private fun IntakePanel(state: TrendsUiState) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("摄入与目标", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text("摄入与目标", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LegendDot(LimeDeep)
                 Spacer(Modifier.width(4.dp))
-                Text("目标", fontSize = 8.sp, color = InkSoft)
+                Text("目标", fontSize = 11.sp, color = InkSoft)
                 Spacer(Modifier.width(10.dp))
                 LegendDot(Tomato)
                 Spacer(Modifier.width(4.dp))
-                Text("摄入", fontSize = 8.sp, color = InkSoft)
+                Text("摄入", fontSize = 11.sp, color = InkSoft)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -504,7 +689,7 @@ private fun IntakePanel(state: TrendsUiState) {
             visibleDays.forEach { day ->
                 Text(
                     day.date.format(DateTimeFormatter.ofPattern("d")),
-                    fontSize = 7.sp,
+                    fontSize = 10.sp,
                     color = InkSoft,
                     fontFamily = MonoFamily,
                     modifier = Modifier.weight(1f),
@@ -563,7 +748,7 @@ private fun SummaryGrid(state: TrendsUiState) {
                             .background(PaperDeep)
                             .padding(start = 13.dp, end = 13.dp, top = 14.dp, bottom = 14.dp),
                     ) {
-                        Text(label, fontSize = 9.sp, color = InkSoft)
+                        Text(label, fontSize = 12.sp, color = InkSoft)
                         Spacer(Modifier.height(7.dp))
                         Text(value, style = QcText.TileValue, color = Ink)
                     }
@@ -593,7 +778,7 @@ private fun InsightCard(state: TrendsUiState) {
             .clip(RoundedCornerShape(topStart = 0.dp, topEnd = 8.dp, bottomEnd = 8.dp, bottomStart = 0.dp))
             .background(SkyInsight),
     ) {
-        Box(Modifier.width(3.dp).height(72.dp).background(Sky))
+        Box(Modifier.width(3.dp).height(88.dp).background(Sky))
         Row(
             Modifier.weight(1f).padding(14.dp),
             verticalAlignment = Alignment.Top,
@@ -601,11 +786,11 @@ private fun InsightCard(state: TrendsUiState) {
             Icon(
                 Icons.AutoMirrored.Filled.TrendingDown,
                 contentDescription = null,
-                Modifier.size(17.dp),
+                Modifier.size(20.dp),
                 tint = Sky,
             )
             Spacer(Modifier.width(10.dp))
-            Text(text, fontSize = 10.sp, color = InkSoft, lineHeight = 17.sp)
+            Text(text, fontSize = 13.sp, color = InkSoft, lineHeight = 20.sp)
         }
     }
 }

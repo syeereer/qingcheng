@@ -83,6 +83,7 @@ data class TrendsUiState(
     val days: List<TrendDay>,
     val weights: List<WeightRecord>,
     val latestWeightKg: Double,
+    val latestWeightDate: LocalDate? = null,
     val weightChangeKg: Double,
     val averageIntake: Int,
     val averageExpenditure: Int,
@@ -149,6 +150,7 @@ sealed interface UpdateUiState {
 data class MealSheetState(
     val editingMealId: String? = null,
     val mealType: MealType,
+    val date: LocalDate = LocalDate.now(),
     val rawText: String = "",
     val estimating: Boolean = false,
     val estimate: MealEstimate? = null,
@@ -968,6 +970,7 @@ class QingChengViewModel(
             it.copy(
                 mealSheet = MealSheetState(
                     mealType = type,
+                    date = it.selectedDate,
                     ingredients = listOf(MealIngredientDraft()),
                 ),
             )
@@ -980,6 +983,7 @@ class QingChengViewModel(
                 mealSheet = MealSheetState(
                     editingMealId = meal.id,
                     mealType = meal.type,
+                    date = it.selectedDate,
                     rawText = meal.rawText,
                     estimate = MealEstimate(
                         items = meal.items,
@@ -997,6 +1001,33 @@ class QingChengViewModel(
                         }
                         .ifEmpty { listOf(MealIngredientDraft()) },
                     legacyNeedsReview = meal.ingredients.isEmpty(),
+                ),
+            )
+        }
+    }
+
+    fun setMealSheetType(type: MealType) {
+        _state.update {
+            it.copy(
+                mealSheet = it.mealSheet?.copy(
+                    mealType = type,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun returnToMealInput() {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            it.copy(
+                mealSheet = sheet.copy(
+                    estimate = null,
+                    manualMode = false,
+                    editedCalories = "",
+                    legacyNeedsReview = false,
+                    ingredients = listOf(MealIngredientDraft()),
+                    error = null,
                 ),
             )
         }
@@ -1077,12 +1108,99 @@ class QingChengViewModel(
         }
     }
 
+    fun addMealItem() {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            val estimate = sheet.estimate ?: return@update it
+            val updated = estimate.copy(
+                items = estimate.items + MealItemEstimate(
+                    name = "",
+                    amountText = "",
+                    estimatedGrams = null,
+                    calories = 0,
+                    proteinGrams = 0.0,
+                    carbsGrams = 0.0,
+                    fatGrams = 0.0,
+                    confidence = 1.0,
+                ),
+            )
+            it.copy(
+                mealSheet = sheet.copy(
+                    estimate = updated,
+                    editedCalories = updated.totalCalories.toString(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun removeMealItem(index: Int) {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            val estimate = sheet.estimate ?: return@update it
+            if (estimate.items.size <= 1 || index !in estimate.items.indices) return@update it
+            val items = estimate.items.toMutableList().apply { removeAt(index) }
+            val updated = estimate.copy(items = items)
+            it.copy(
+                mealSheet = sheet.copy(
+                    estimate = updated,
+                    editedCalories = updated.totalCalories.toString(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun updateMealItemName(index: Int, value: String) {
+        updateMealItem(index) { it.copy(name = value) }
+    }
+
+    fun updateMealItemPortion(index: Int, value: String) {
+        updateMealItem(index) { it.copy(amountText = value) }
+    }
+
+    fun updateMealItemCalories(index: Int, value: String) {
+        val calories = value.filter(Char::isDigit).toIntOrNull() ?: 0
+        updateMealItem(index) { item ->
+            val ratio = if (item.calories > 0) calories.toDouble() / item.calories else 0.0
+            item.copy(
+                calories = calories,
+                proteinGrams = item.proteinGrams * ratio,
+                carbsGrams = item.carbsGrams * ratio,
+                fatGrams = item.fatGrams * ratio,
+            )
+        }
+    }
+
+    private fun updateMealItem(
+        index: Int,
+        transform: (MealItemEstimate) -> MealItemEstimate,
+    ) {
+        _state.update {
+            val sheet = it.mealSheet ?: return@update it
+            val estimate = sheet.estimate ?: return@update it
+            val item = estimate.items.getOrNull(index) ?: return@update it
+            val items = estimate.items.toMutableList().apply {
+                set(index, transform(item))
+            }
+            val updated = estimate.copy(items = items)
+            it.copy(
+                mealSheet = sheet.copy(
+                    estimate = updated,
+                    editedCalories = updated.totalCalories.toString(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
     fun switchMealToManual() {
         _state.update {
             val sheet = it.mealSheet ?: return@update it
             it.copy(
                 mealSheet = sheet.copy(
                     manualMode = true,
+                    estimate = null,
                     editedCalories = "",
                     ingredients = sheet.ingredients.ifEmpty {
                         listOf(MealIngredientDraft())
@@ -1146,13 +1264,31 @@ class QingChengViewModel(
 
     fun confirmMeal() {
         val sheet = _state.value.mealSheet ?: return
-        val total = sheet.editedCalories.toIntOrNull()
-            ?: sheet.estimate?.totalCalories
-            ?: 0
-        if (total <= 0) {
-            _state.update { it.copy(mealSheet = sheet.copy(error = "请输入有效热量")) }
-            return
+        val structuredEstimate = sheet.estimate?.takeIf { it.items.isNotEmpty() }
+        val manualCalories = if (structuredEstimate == null) {
+            val total = sheet.editedCalories.toIntOrNull() ?: 0
+            if (total <= 0) {
+                _state.update { it.copy(mealSheet = sheet.copy(error = "请输入有效热量")) }
+                return
+            }
+            total
+        } else {
+            val invalidIndex = structuredEstimate.items.indexOfFirst { item ->
+                item.name.isBlank() || item.amountText.isBlank() || item.calories <= 0
+            }
+            if (invalidIndex >= 0) {
+                _state.update {
+                    it.copy(
+                        mealSheet = sheet.copy(
+                            error = "请补全第 ${invalidIndex + 1} 道菜的名称、份量和热量",
+                        ),
+                    )
+                }
+                return
+            }
+            0
         }
+
         val parsedIngredients = sheet.ingredients.map { draft ->
             val amount = draft.amount.toDoubleOrNull()
             val grams = draft.grams.toDoubleOrNull()
@@ -1196,17 +1332,15 @@ class QingChengViewModel(
             _state.update { it.copy(mealSheet = sheet.copy(error = "至少保存一种食材明细")) }
             return
         }
-        val estimate = when {
-            sheet.manualMode -> manualMealEstimate(sheet.rawText, total, parsedIngredients)
-            sheet.estimate != null -> scaleMealEstimate(sheet.estimate, total)
-                .copy(ingredients = parsedIngredients)
-            else -> manualMealEstimate(sheet.rawText, total, parsedIngredients)
-        }
+
+        val estimate = structuredEstimate?.copy(ingredients = parsedIngredients)
+            ?: manualMealEstimate(sheet.rawText, manualCalories, parsedIngredients)
+
         viewModelScope.launch {
             runCatching {
                 if (sheet.editingMealId == null) {
                     repository.saveMeal(
-                        _state.value.selectedDate,
+                        sheet.date,
                         sheet.mealType,
                         sheet.rawText,
                         estimate,
@@ -1214,7 +1348,7 @@ class QingChengViewModel(
                 } else {
                     repository.replaceMeal(
                         mealId = sheet.editingMealId,
-                        date = _state.value.selectedDate,
+                        date = sheet.date,
                         mealType = sheet.mealType,
                         rawText = sheet.rawText,
                         estimate = estimate,
@@ -1222,7 +1356,13 @@ class QingChengViewModel(
                 }
             }.onSuccess {
                 _state.update { it.copy(mealSheet = null) }
-                showMessage(if (sheet.editingMealId == null) "${sheet.mealType.label}已记录" else "${sheet.mealType.label}已更新")
+                showMessage(
+                    if (sheet.editingMealId == null) {
+                        "${sheet.mealType.label}已记录"
+                    } else {
+                        "${sheet.mealType.label}已更新"
+                    },
+                )
                 refreshAll(syncHealth = false)
             }.onFailure {
                 _state.update {
@@ -1783,7 +1923,8 @@ class QingChengViewModel(
         val today = selectedDate
         val weights = repository.getWeights()
         val weightsInLastWeek = weights.filter { it.date in today.minusDays(6)..today }
-        val latestWeight = weights.lastOrNull { it.date <= today }?.weightKg ?: error("请先记录当前体重")
+        val latestWeightRecord = weights.lastOrNull { it.date <= today } ?: error("请先记录当前体重")
+        val latestWeight = latestWeightRecord.weightKg
         val averageWeight = weightsInLastWeek.takeIf { it.isNotEmpty() }
             ?.map { it.weightKg }
             ?.average()
@@ -1886,7 +2027,9 @@ class QingChengViewModel(
         val meals = repository.getMeals(from, today)
             .groupBy { it.date.toEpochDay() }
             .mapValues { (_, values) -> values.sumOf { it.group.calories } }
-        val latestWeight = weights.lastOrNull { it.date <= today }?.weightKg ?: error("请先记录当前体重")
+        val latestWeightRecord = weights.lastOrNull { it.date <= today }
+            ?: error("请先记录当前体重")
+        val latestWeight = latestWeightRecord.weightKg
         val days = (0 until trendRangeDays).map { offset ->
             val date = from.plusDays(offset.toLong())
             val epochDay = date.toEpochDay()
@@ -1961,6 +2104,7 @@ class QingChengViewModel(
             days = days,
             weights = rangeWeights,
             latestWeightKg = latestWeight,
+            latestWeightDate = latestWeightRecord.date,
             weightChangeKg = weightChange,
             averageIntake = days.map { it.intakeKcal }.filter { it > 0 }.averageOrZero(),
             averageExpenditure = days.map { it.expenditureKcal }.averageOrZero(),
@@ -2047,27 +2191,6 @@ class QingChengViewModel(
             ),
             ingredients = ingredients,
         )
-
-    private fun scaleMealEstimate(estimate: MealEstimate, total: Int): MealEstimate {
-        val original = estimate.totalCalories
-        if (original <= 0 || total == original) return estimate
-        var assigned = 0
-        val items = estimate.items.mapIndexed { index, item ->
-            val calories = if (index == estimate.items.lastIndex) {
-                (total - assigned).coerceAtLeast(1)
-            } else {
-                (item.calories.toDouble() * total / original).toInt().coerceAtLeast(1)
-                    .also { assigned += it }
-            }
-            item.copy(
-                calories = calories,
-                proteinGrams = item.proteinGrams * total / original,
-                carbsGrams = item.carbsGrams * total / original,
-                fatGrams = item.fatGrams * total / original,
-            )
-        }
-        return estimate.copy(items = items)
-    }
 
     private fun formatIngredientAmount(value: Double): String =
         if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
