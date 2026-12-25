@@ -19,6 +19,8 @@
 
 ## 下载
 
+当前正式版：**0.2.3**（versionCode 8）
+
 从 GitHub Releases 获取最新正式版：
 
 https://github.com/syeereer1/qingcheng/releases/latest
