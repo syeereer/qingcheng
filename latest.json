@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "published": true,
-  "versionCode": 7,
-  "versionName": "0.2.2",
+  "versionCode": 8,
+  "versionName": "0.2.3",
   "minSupportedVersionCode": 1,
-  "publishedAt": "2026-12-18T13:54:07+08:00",
-  "releaseNotes": "更新链路统一迁移到 GitHub，移除 Gitee；源码和正式版合并到同一公开仓库；配餐页自动读取并管理库存，食材图标扩展至 95 个，并显示真实更新下载进度。",
-  "sha256": "ea74005dc8a23359dc3939d8397032c48aeb8533ff9d1e5269a8798335b2c0b9",
+  "publishedAt": "2026-12-25T12:48:00+08:00",
+  "releaseNotes": "优化今日页信息层级与记一餐、记体重入口，新增餐次记录列表和营养明细；精简餐次表单并固定保存按钮，支持直接修改菜品、份量和热量；趋势页优先展示体重变化，未来预测默认收起并放大字号与触控区域。",
+  "sha256": "9577b16c59ce58606b007569872bdcdc66d30c77a806c2a0f8be3c3f76269949",
   "apkUrls": [
-    "https://github.com/syeereer1/qingcheng/releases/download/v0.2.2/qingcheng-0.2.2.apk"
+    "https://github.com/syeereer/qingcheng/releases/download/v0.2.3/qingcheng-0.2.3.apk"
   ]
 }
